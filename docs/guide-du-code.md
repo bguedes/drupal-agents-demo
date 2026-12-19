@@ -1,0 +1,834 @@
+# Guide du code : agents IA sur Drupal
+
+Ce guide explique le code de la démo à quelqu'un qui connaît les systèmes agentiques : boucle ReAct, *tool calling*,
+RAG, LangGraph. Il ne réexplique pas ces notions. Il dit ce que fait chaque module, pourquoi il est écrit ainsi,
+et où sont les limites. La dernière partie compare cette architecture à une approche plus classique, base de
+données et SQL.
+
+Sommaire :
+
+1. [Vue d'ensemble](#1-vue-densemble)
+2. [Ordre de lecture conseillé](#2-ordre-de-lecture-conseillé)
+3. [Parcours complet d'une question](#3-parcours-complet-dune-question)
+4. [Le graphe LangGraph](#4-le-graphe-langgraph-appgraphpy)
+5. [Les outils](#5-les-outils-apptoolspy)
+6. [Les contrats Pydantic](#6-les-contrats-pydantic)
+7. [Le harness : garde-fous déterministes](#7-le-harness--garde-fous-déterministes)
+8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-appindexpy)
+9. [La lecture de Drupal](#9-la-lecture-de-drupal-appdrupal_clientpy-et-appcontentpy)
+10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-appapipy-et-appchat_streampy)
+11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-apptracingpy)
+12. [Le site React](#12-le-site-react-frontend)
+13. [L'infrastructure Docker](#13-linfrastructure-docker)
+14. [La stratégie de test](#14-la-stratégie-de-test)
+15. [Comparaison avec une architecture base de données et SQL](#15-comparaison-avec-une-architecture-base-de-données-et-sql)
+16. [Limites connues et évolutions pour la production](#16-limites-connues-et-évolutions-pour-la-production)
+17. [Questions fréquentes](#17-questions-fréquentes)
+
+---
+
+## 1. Vue d'ensemble
+
+La démo met des agents au-dessus du site Drupal fictif de la Ville de Valmont-sur-Seine. Deux publics :
+
+- **les usagers** (mode citoyen) : un routeur oriente la question vers un agent Info (renseigner à partir des
+  contenus du site) ou un agent Démarches (créer ou suivre un signalement dans un CRM simulé) ;
+- **les contributeurs du site** (mode éditorial) : un copilote repère les contenus obsolètes, les contradictions
+  entre pages, et propose des réécritures.
+
+```mermaid
+flowchart LR
+    U[Navigateur<br/>site React :8082] -->|REST + SSE| A[API FastAPI :8000]
+    C[Ligne de commande<br/>app.cli] --> G
+    A --> G[Graphe LangGraph<br/>routeur + 3 agents]
+    G -->|tool calling| T[Outils Python]
+    T --> I[(PostgreSQL + pgvector<br/>extraits + métadonnées)]
+    T --> N[Contenus Drupal<br/>en mémoire]
+    T --> CRM[(CRM simulé<br/>fichier JSON)]
+    N -->|JSON:API| D[Drupal 11 :8081]
+    I -.construit depuis.-> D
+    G -->|API compatible OpenAI| L[LM Studio sur l'hôte<br/>Qwen2.5 14B + bge-m3]
+    G -.callback.-> LF[Langfuse :3000]
+```
+
+Les principes de conception se lisent partout dans le code :
+
+1. **Un outil correspond à une source de données ou à une capacité, pas à un type de question.** Trois ou quatre
+   outils par agent au maximum : un modèle de 14 milliards de paramètres choisit mal au-delà.
+2. **Les descriptions d'outils guident plus le modèle que le prompt.** Elles disent quand ne pas utiliser l'outil,
+   et un résultat vide explique pourquoi et oriente vers le bon outil.
+3. **Les faits viennent du code.** Dates, champs structurés, contrôles éditoriaux sont calculés, jamais laissés au
+   modèle.
+4. **Un harness entoure le modèle.** Des garde-fous déterministes corrigent ses erreurs connues, et chacun est
+   visible dans la trace.
+5. **Tout se teste hors ligne**, avec un LLM simulé et des embeddings factices.
+
+## 2. Ordre de lecture conseillé
+
+| Ordre | Fichier | Pourquoi à ce moment |
+|---|---|---|
+| 1 | `app/graph.py` | Le cœur : état, routeur, boucle agent, garde-fous, exécution d'un tour. |
+| 2 | `app/tools.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
+| 3 | `app/tool_schemas.py`, `app/schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE. |
+| 4 | `app/index.py` | Le découpage et la recherche sémantique filtrée. |
+| 5 | `app/drupal_client.py`, `app/content.py` | D'où viennent les données et comment elles sont mises en forme. |
+| 6 | `app/chat_stream.py`, `app/api.py` | Comment un tour du graphe devient un flux SSE, et la protection de l'API. |
+| 7 | `app/tracing.py` | L'observabilité, sans jamais devenir un point de panne. |
+| 8 | `frontend/src/api/` | Le client du flux SSE et les types générés. |
+| 9 | `tests/` | Les tests documentent les comportements attendus, garde-fous compris. |
+
+Modules secondaires : `app/config.py` (variables d'environnement, lecture de `.env`), `app/llm.py` (fabrique des
+modèles), `app/fr_dates.py` (dates en français), `app/cli.py` (ligne de commande avec trace).
+
+## 3. Parcours complet d'une question
+
+Exemple : un usager tape « Quels sont les horaires de la piscine le dimanche ? » dans le site.
+
+```mermaid
+sequenceDiagram
+    participant F as Site React
+    participant A as API FastAPI
+    participant W as Thread du tour
+    participant G as Graphe
+    participant L as LLM
+    participant O as Outils
+    F->>A: POST /api/chat {question, thread_id?}
+    A->>A: validation Pydantic, limite de débit, créneau LLM
+    A->>W: démarre le tour
+    A-->>F: event: start
+    W->>G: graph.stream(..., stream_mode="updates")
+    G->>L: routeur (sortie structurée RouteDecision)
+    L-->>G: {"route": "info"}
+    W-->>F: event: route
+    G->>L: agent Info + 4 outils
+    L-->>G: appel get_opening_hours(service="piscine")
+    W-->>F: event: tool_call
+    G->>O: ToolNode valide les arguments puis exécute
+    O-->>G: horaires lus dans le champ Drupal
+    W-->>F: event: tool_result
+    G->>L: agent Info avec le résultat
+    L-->>G: réponse finale
+    G->>G: garde-fou des liens
+    W-->>F: event: answer {answer, trace_id}
+```
+
+Étape par étape, avec le code concerné :
+
+1. **Le site** (`frontend/src/api/site.ts`) envoie un `POST /api/chat` avec la question et, s'il en a un,
+   l'identifiant de conversation gardé dans le `sessionStorage`. `EventSource` ne sait faire que des `GET` :
+   le flux est donc lu à la main dans `frontend/src/api/sse.ts`.
+2. **L'API** (`app/api.py`, fonction `chat`) valide la requête avec le modèle `ChatRequest` : question de 1 à
+   1000 caractères, identifiant de conversation au format uuid4 hexadécimal. Le mode éditorial exige le jeton
+   interne. Ensuite viennent la limite de débit par adresse IP (`RateLimiter`, fenêtre glissante d'une minute) et
+   un créneau parmi `CHAT_CONCURRENCY` (deux par défaut) : un LLM local sur une carte graphique ne sert pas dix
+   requêtes à la fois.
+3. **`chat_stream.stream_turn`** démarre un thread qui exécute le tour et renvoie un générateur. Le thread pousse
+   les événements dans une file ; le générateur les lit et les écrit au format SSE. Toutes les 15 secondes sans
+   événement, il envoie un commentaire `: ping` pour que les proxys ne coupent pas la connexion.
+4. **`graph.run_turn_traced`** ouvre la trace Langfuse, puis appelle `graph.stream` en mode `updates` : chaque
+   nœud qui termine renvoie sa mise à jour de l'état. Chaque route, message ou garde-fou est transmis au rappel
+   `on_event`, que `chat_stream.step_events` traduit en événements SSE typés.
+5. **Le routeur** classe la question en `info`, `demarche` ou `hors_sujet`, en sortie structurée.
+6. **L'agent Info** appelle le modèle avec ses quatre outils. Le modèle choisit `get_opening_hours`, un raccourci
+   qui lit le champ Drupal `field_horaires` : l'horaire est exact, il ne dépend pas de la qualité de la recherche.
+7. **Le `ToolNode`** valide les arguments avec le schéma Pydantic de l'outil, exécute l'outil et ajoute un
+   `ToolMessage` à l'état. Le graphe revient à l'agent.
+8. **L'agent** répond sans appeler d'outil. Avant de rendre la main, le harness retire les liens inventés.
+9. **L'API** rend les liens relatifs (le site React sert les pages sous leur alias) et envoie l'événement `answer`.
+   Il contient l'identifiant de trace, qui servira au retour 👍 / 👎 (`POST /api/feedback`, enregistré comme score
+   Langfuse).
+
+## 4. Le graphe LangGraph (`app/graph.py`)
+
+### L'état
+
+```python
+class State(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]   # réducteur : les messages s'ajoutent
+    mode: Literal["citoyen", "editorial"]
+    route: str
+    route_secours: bool   # la route vient des règles de secours
+```
+
+`messages` utilise le réducteur `add_messages` : un nœud renvoie seulement ses nouveaux messages, LangGraph les
+ajoute. Les autres clés sont remplacées à chaque écriture.
+
+### La topologie
+
+```mermaid
+flowchart TD
+    S((START)) -->|mode éditorial| E[agent_editorial]
+    S -->|mode citoyen| R[routeur]
+    R -->|info| AI[agent_info]
+    R -->|demarche| AD[agent_demarches]
+    R -->|hors_sujet| H[hors_sujet] --> X((END))
+    AI -->|appels d'outils| OI[outils_info] --> AI
+    AD -->|appels d'outils| OD[outils_demarches] --> AD
+    E -->|appels d'outils| OE[outils_editorial] --> E
+    AI -->|réponse| X
+    AD -->|réponse| X
+    E -->|réponse| X
+```
+
+`build_graph` construit ce graphe. Points à remarquer :
+
+- **Un routeur suivi d'agents spécialisés, pas un agent unique avec tous les outils.** Avec neuf outils, un modèle
+  de 14B se tromperait d'outil bien plus souvent. Chaque agent a un prompt court et trois ou quatre outils.
+  `search_site` est partagé par l'agent Info et l'agent Démarches, qui peut vérifier sur le site comment une
+  demande est traitée.
+- **Chaque agent est une boucle ReAct explicite** : nœud agent, puis `_needs_tools` décide entre le `ToolNode` et
+  `END`. On aurait pu utiliser `create_react_agent`. La boucle est écrite à la main parce que les garde-fous
+  s'insèrent dans le nœud agent, entre la réponse du modèle et sa publication dans l'état.
+- **Le mode éditorial court-circuite le routeur** : l'arête conditionnelle depuis `START` lit `state["mode"]`.
+- **La mémoire** est un `MemorySaver`. L'identifiant de fil vaut `f"{mode}-{thread_id}"` : une conversation
+  citoyenne et une conversation éditoriale ne partagent jamais leur historique. `recursion_limit` vaut 20, ce qui
+  borne une boucle d'outils qui ne finirait pas.
+- **La fenêtre de contexte** est gérée par `_recent` : les 14 derniers messages, sans commencer par un
+  `ToolMessage` orphelin (un résultat d'outil sans l'appel qui le précède ferait rejeter la requête par l'API
+  OpenAI).
+
+### Le routeur
+
+```python
+def _router_model():
+    schema = RouteDecision.model_json_schema()
+    return llm().bind(response_format={"type": "json_schema",
+                                       "json_schema": {"name": "route", "strict": True, "schema": schema}})
+```
+
+Le schéma JSON de `RouteDecision` est envoyé au serveur de modèles. LM Studio contraint alors la génération par une
+grammaire : le modèle ne peut produire que `{"route": "info"}`, `{"route": "demarche"}` ou
+`{"route": "hors_sujet"}`. `parse_route` valide quand même la sortie avec Pydantic, en tolérant un texte autour de
+l'objet JSON : on ne fait pas confiance à un serveur qui ignorerait `response_format`.
+
+Le routeur ne voit que les six derniers échanges, mis à plat en texte. C'est assez pour comprendre qu'un usager
+qui répond « jean@example.com » poursuit une démarche, et peu coûteux en jetons.
+
+Si l'appel échoue ou si la sortie reste inexploitable, `_heuristic_route` choisit la route avec des expressions
+régulières (numéro `VLM-…`, « signaler », « lampadaire », présence d'un `@`...) et l'état reçoit
+`route_secours=True`. C'est le garde-fou `routage_de_secours`, décrit plus loin.
+
+Pourquoi `bind(response_format=...)` plutôt que `with_structured_output` ? Pour garder la main sur deux points :
+le message brut reste disponible pour la validation tolérante, et un échec ne lève pas d'exception au milieu du
+graphe. Il devient un repli visible.
+
+### Le nœud agent
+
+`_agent(prompt, tools, fallback_search=False, email_check=False)` fabrique le nœud. Son déroulé :
+
+1. `llm().bind_tools(tools)` puis `invoke([SystemMessage(prompt)] + _recent(messages))`.
+2. Si `email_check` (agent Démarches) : contrôle de provenance de l'adresse e-mail.
+3. Si `fallback_search` (agent Info) : recherche de repli quand le modèle conclut sans avoir lu le site.
+4. Pour toute réponse finale : retrait des liens inventés.
+5. Renvoie `{"messages": extra + [response]}`, où `extra` contient les messages ajoutés par le harness. Ils
+   entrent dans l'état, donc dans la mémoire et dans la trace.
+
+Les garde-fous sont activés par agent : `fallback_search` n'a de sens que pour l'agent Info, `email_check` que pour
+l'agent Démarches.
+
+### Les prompts
+
+Ils sont courts et en français, et ils posent la date du jour (`TODAY_FR`) : sans elle, « ce week-end » ou « les
+actualités récentes » n'ont pas de sens pour le modèle. Le prompt Info fixe les règles de choix d'outil et de
+réponse : répondre directement, appliquer la valeur donnée par l'usager (son quotient familial par exemple), en
+cas de contradiction préférer le contenu le plus récent et le signaler, ne citer que des URL lues dans les
+résultats. L'essentiel du guidage reste toutefois dans les descriptions d'outils.
+
+### L'exécution d'un tour
+
+`run_turn_traced` est le seul point d'entrée, partagé par l'API et la ligne de commande :
+
+```python
+with tracing.trace_turn(question, mode, thread_id) as trace:
+    cfg = {"configurable": {"thread_id": f"{mode}-{thread_id}"}, "recursion_limit": 20}
+    if trace.callbacks:
+        cfg["callbacks"] = trace.callbacks          # callback Langfuse
+    for update in graph.stream({"messages": [HumanMessage(question)], "mode": mode}, cfg,
+                               stream_mode="updates"):
+        ...   # route -> on_event ; garde-fous -> trace ; messages -> on_event ; dernière réponse
+```
+
+Il renvoie un `TurnResult(answer, trace_id)` immuable. Le rappel `on_event(node, item)` reçoit trois types
+d'éléments : une chaîne (la route), un `GuardrailNotice` (garde-fou déclenché hors d'un message, celui du
+routeur), ou un message LangChain. Chaque interface les affiche à sa façon : `chat_stream.step_events` en SSE,
+`cli.trace` dans le terminal.
+
+## 5. Les outils (`app/tools.py`)
+
+| Agent | Outils |
+|---|---|
+| Info | `search_site`, `get_opening_hours`, `get_agenda`, `query_content` |
+| Démarches | `search_site`, `create_request`, `get_request_status` |
+| Éditorial | `list_stale_content`, `compare_sources`, `audit_page`, `query_content` |
+
+Chaque outil est déclaré avec `@tool(args_schema=...)`. Le modèle reçoit la docstring comme description et le
+schéma Pydantic comme paramètres (valeurs permises, formats, descriptions de champs).
+
+### Les familles d'outils
+
+- **Recherche dans le texte : `search_site`.** L'outil principal. Recherche sémantique avec des filtres optionnels
+  sur les métadonnées Drupal (type de contenu, service, date de mise à jour). Si les filtres ne donnent rien,
+  l'outil relance sans filtre et le dit au modèle : `(Aucun résultat avec ces filtres : résultats sans filtre.)`.
+  Un petit modèle met souvent un filtre trop strict (un libellé de service inexact) ; plutôt que de laisser
+  l'agent conclure « rien trouvé », l'outil se corrige lui-même et reste transparent. Chaque extrait est préfixé
+  de son type, de sa date de mise à jour et de son URL : le modèle peut trancher entre deux sources et citer la
+  bonne.
+- **Inventaire : `query_content`.** L'équivalent d'une vue Drupal ou d'un filtre JSON:API : contenus d'un service,
+  d'une étiquette, d'une période, avec les champs à renvoyer au choix. Il ne lit pas le texte, et sa description
+  le dit en majuscules (« Ne lit PAS le texte des contenus »). Quand le résultat est vide, l'outil liste les
+  services existants et renvoie vers `search_site`. Les résultats sont plafonnés à 30 lignes, pour ne pas saturer
+  le contexte.
+- **Raccourcis métier : `get_opening_hours`, `get_agenda`.** Gardés exprès pour les questions les plus fréquentes,
+  avec des données structurées exactes : le champ horaires, les dates de début et de fin des événements. Ce sont
+  des exceptions assumées à la règle « un outil par source de données ».
+- **Actions : `create_request`, `get_request_status`.** Elles ont des effets et des règles. `create_request`
+  écrit sous verrou (`_crm_lock`, plusieurs tours tournent en parallèle dans l'API) et de façon atomique :
+  écriture dans un fichier `.tmp` puis `os.replace`, pour qu'un fichier à moitié écrit ne soit jamais relu. Le
+  numéro de suivi et le délai cible (24 heures si la description évoque un danger, sinon 15 jours) sont calculés
+  par le code, pas par le modèle.
+- **Contrôles déterministes : `list_stale_content`, `compare_sources`, `audit_page`.** Le copilote éditorial ne
+  calcule rien lui-même. L'ancienneté d'une page, les années citées dépassées, les phrases de plus de 25 mots,
+  la meta description absente ou trop longue sont des calculs Python. `compare_sources` rassemble ce que le site
+  dit d'un sujet, regroupé par contenu et trié du plus récent au plus ancien : le modèle n'a plus qu'à lire et
+  rédiger, ce qu'il fait bien.
+
+### Le cache des contenus
+
+`_nodes()` est un `lru_cache` sur la liste des contenus Drupal. `refresh()` vide ce cache et reconstruit l'index ;
+c'est ce qu'appelle `POST /api/reindex` après une modification dans le back-office.
+
+### Ce que les résultats disent au modèle
+
+Les résultats vides sont des phrases complètes qui expliquent la cause et orientent :
+
+> Aucun événement trouvé dans l'agenda pour ces critères (l'agenda ne contient que les événements à venir ou en
+> cours). Pour une information hors agenda, utilisez search_site.
+
+C'est la règle 2 appliquée : un résultat vide est l'endroit où un petit modèle se perd le plus souvent. Plutôt que
+d'abandonner ou d'inventer, il suit la piste proposée.
+
+## 6. Les contrats Pydantic
+
+Chaque échange qui traverse une frontière a un modèle Pydantic, défini une seule fois.
+
+### Arguments des outils (`app/tool_schemas.py`)
+
+```python
+class CreateRequestArgs(BaseModel):
+    category: CategoryArg = Field(description="Catégorie de la demande.")      # Literal de 7 valeurs
+    description: Text = Field(min_length=5, ...)
+    citizen_name: Text = Field(min_length=2, ...)
+    citizen_email: Text = Field(pattern=EMAIL_PATTERN, ...)
+```
+
+Trois effets :
+
+1. **Le modèle voit les contraintes avant d'appeler.** Un `Literal` devient un `enum` dans le schéma de l'outil :
+   le modèle choisit parmi `voirie`, `proprete`, `encombrants`... au lieu d'inventer « trottoir ».
+2. **Les variantes courantes sont acceptées.** Des validateurs `BeforeValidator` normalisent avant la vérification
+   stricte : « État civil » devient `etat_civil`, « Actualités » devient `article`, un numéro de demande en
+   minuscules passe en majuscules. On évite ainsi un aller-retour inutile avec le modèle.
+3. **Un argument invalide est refusé avant l'exécution,** avec un message que le modèle peut exploiter. Le
+   `ToolNode` reçoit `handle_tool_errors=tool_argument_error` :
+
+   ```text
+   Arguments refusés pour l'outil create_request :
+   - category : valeur non autorisée, choisir parmi 'voirie', 'proprete', ..., 'urbanisme' ou 'autre'
+   - citizen_email : format attendu, une adresse e-mail valide (demandez-la à l'usager)
+   Corrigez les arguments et rappelez l'outil.
+   ```
+
+   Le message part en `ToolMessage` avec `status="error"`. En réel, Qwen2.5 corrige son appel au tour suivant.
+   L'annotation du gestionnaire (`ToolInvocationError`) limite la capture aux erreurs d'arguments : une vraie
+   panne dans un outil remonte normalement et n'est pas présentée au modèle comme une erreur de sa part.
+
+`get_agenda` garde une conversion de date avec `try/except` en plus du schéma : l'expression régulière accepte
+`2026-13-45`, que seul `strptime` refuse.
+
+### Formats d'échange (`app/schemas.py`)
+
+- **`RouteDecision`** : `route: Literal["info", "demarche", "hors_sujet"]`, avec `extra="forbid"`
+  (`additionalProperties: false`, exigé par les schémas stricts de l'API OpenAI).
+- **`Demande`** : une demande du CRM. Le fichier est validé à chaque lecture (`TypeAdapter(list[Demande])`) et à
+  chaque écriture. Un fichier abîmé lève `CrmFileError` au lieu d'être écrasé par une liste partielle.
+- **Événements SSE** : `StartEvent`, `RouteEvent`, `ToolCallEvent`, `ToolResultEvent`, `GuardrailEvent`,
+  `AnswerEvent`, `ErrorEvent`, réunis dans `SSE_EVENTS`. `chat_stream.sse()` refuse d'envoyer un événement dont
+  le modèle ne correspond pas à son nom.
+
+### Du modèle Pydantic au type TypeScript
+
+```mermaid
+flowchart LR
+    P[Modèles Pydantic<br/>api.py, schemas.py] --> O[app.openapi<br/>+ événements SSE]
+    O --> J[frontend/openapi.json]
+    O --> T[scripts/openapi_ts.py]
+    T --> S[frontend/src/api/schema.gen.ts]
+    S --> TY[types.ts<br/>noms lisibles]
+    TY --> TSC[tsc : signale ce qui casse]
+```
+
+Un flux SSE n'a pas de `response_model` : `api.openapi_schema` ajoute donc les modèles des événements au document
+OpenAPI. `scripts/export_openapi.py` écrit `frontend/openapi.json` et `frontend/src/api/schema.gen.ts`. Le
+générateur TypeScript est écrit en Python (`scripts/openapi_ts.py`, environ cent lignes) parce que
+`openapi-typescript` dépend de l'API JavaScript du compilateur, que TypeScript 7 n'expose plus. Il ne couvre que
+les constructions utilisées par l'API et lève une erreur explicite sur toute autre, plutôt que de produire un type
+faux. Un test échoue tant que les fichiers générés ne sont pas à jour.
+
+## 7. Le harness : garde-fous déterministes
+
+Le modèle se trompe de façon prévisible. Chaque erreur observée en réel a reçu un garde-fou en code, testé, et
+visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et niveau `WARNING` dans Langfuse).
+
+| Garde-fou | Agent | Erreur du modèle | Réaction du harness |
+|---|---|---|---|
+| `routage_de_secours` | routeur | Sortie structurée absente ou invalide, serveur indisponible | Route choisie par des règles |
+| `recherche_de_repli` | Info | Répond sans avoir lu le texte du site | Lance `search_site` avec la question, puis rend la main |
+| `liens_retires` | tous | Invente une URL | Le lien est retiré, son libellé reste |
+| `email_non_fourni` | Démarches | Invente ou complète une adresse e-mail | Appel refusé, l'adresse est redemandée |
+| `filtre_non_demande` | Info, Démarches | Ajoute à `search_site` un filtre que l'usager n'a pas demandé | Le filtre est retiré avant l'appel |
+| `actualite_plus_recente` | `search_site` | (classement) Une page ancienne passe devant l'actualité qui la corrige | L'actualité liée par la taxonomie est ajoutée après la page |
+
+### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur
+
+Question : « Combien coûte la cantine avec un quotient familial de 800 euros ? ». La page des tarifs date de 2024 ;
+une actualité de décembre 2025 annonce les tarifs 2026 (défaut volontaire n°2). Deux causes distinctes, observées
+en réel avec Qwen2.5 14B, menaient à la réponse périmée :
+
+1. **Le modèle filtre de lui-même** : il appelle `search_site(..., content_type="page")`, alors que le prompt et la
+   description de l'outil disent « sans filtre en général » et « seulement si l'usager les demande ». L'actualité
+   est exclue d'office. `_drop_unrequested_filters` compare chaque filtre aux mots de la question (`TYPE_WORDS`,
+   noms de service, mots de date) et retire ceux qu'elle ne justifie pas, avant l'exécution. La consigne existait :
+   seul le code la fait respecter.
+2. **Le classement vectoriel** : même sans filtre, la question complète classe la page (longue, détaillée) devant
+   l'actualité (courte), au-delà des 6 premiers résultats. Un seuil sur l'écart de score serait fragile (« Plan
+   grand froid » est aussi proche d'une question sur la carte d'identité). Le lien vient donc de la taxonomie
+   Drupal : `tools.newer_news` ajoute, après une page trouvée, les actualités plus récentes qui partagent au moins
+   deux étiquettes avec elle (au plus deux actualités). Une seule étiquette commune (« tarifs ») ne suffit pas.
+   `search_site` renvoie la liste dans l'artefact de son résultat (`response_format="content_and_artifact"`), ce
+   qui rend l'ajout visible dans la trace.
+
+Le prompt fait le reste : « si deux contenus se contredisent, applique le plus récent ». Le harness garantit que le
+modèle a les deux sous les yeux. En production, la vraie correction est éditoriale : le copilote signale déjà la
+page périmée, et une référence entre contenus (champ « contenu mis à jour par ») rendrait le lien explicite.
+
+### Recherche de repli
+
+`_needs_fallback_search` regarde les messages du tour en cours (depuis la dernière question de l'usager). Le
+garde-fou se déclenche si aucun `search_site` n'a abouti et que les autres outils n'ont rien trouvé, ou ont été
+refusés par leur schéma (`status == "error"`). Le harness fabrique alors un `AIMessage` avec un appel à
+`search_site`, marqué `repli_harness`, puis le `ToolMessage` correspondant, et rappelle le modèle avec ces deux
+messages. Pour le modèle, c'est comme s'il avait lui-même cherché. Pour la trace, l'appel est attribué au harness.
+
+### Liens vérifiés
+
+`sanitize_links` compare chaque URL de la réponse finale à la liste des contenus réels (`known_urls`). Un lien
+Markdown inconnu devient son libellé ; une URL nue inconnue est supprimée. Les liens retirés sont rangés dans
+`response_metadata["liens_retires"]`.
+
+### E-mail fourni par l'usager
+
+Pydantic vérifie le format d'une adresse, pas sa provenance. Avec une adresse incomplète (« ana.lopez »), Qwen2.5 a
+produit `ana.lopez@exemple.com`, bien formée. `_invented_emails` vérifie que l'adresse passée à `create_request`
+figure dans un message de l'usager, dans toute la conversation et sans tenir compte de la casse. Sinon :
+
+1. l'appel est marqué `email_non_fourni` et le harness répond à chaque appel d'outil par un `ToolMessage` d'erreur
+   (`EMAIL_REFUSAL`, ou `NOT_RUN` pour les autres appels du même message, car l'API exige une réponse par appel) ;
+2. le modèle est rappelé et doit redemander l'adresse ;
+3. s'il invente encore, ou rappelle un outil, le harness remplace sa réponse par une question fixe
+   (`EMAIL_QUESTION`).
+
+La demande n'est jamais créée avec une adresse que l'usager n'a pas écrite.
+
+### Routage de secours
+
+Le routeur renvoie `route_secours=True`. `run_turn_traced` l'ajoute aux garde-fous de la trace et émet un
+`GuardrailNotice`, car il n'y a pas de message d'agent qui puisse porter l'information.
+
+### Pourquoi ces garde-fous sont dans le graphe
+
+- Ils agissent avant que la réponse n'entre dans l'état : la mémoire de la conversation ne contient jamais un
+  lien inventé, ni une demande créée avec une fausse adresse.
+- Ils produisent des messages : le modèle voit ce que le harness a fait et le prend en compte au tour suivant.
+- Ils sont déterministes et testés unitairement avec un LLM simulé (`tests/test_offline.py`,
+  `tests/test_schemas.py`, `tests/test_guardrail_email.py`).
+
+## 8. La recherche : index vectoriel (`app/index.py`)
+
+### Découpage
+
+`chunk_node` produit un extrait par section `<h2>` du corps, préfixé du titre de la page. Les sections d'une page
+municipale (« Tarifs », « Pièces à fournir », « Horaires ») sont des unités de sens. Un découpage par nombre de
+caractères mélangerait deux sujets dans un même extrait. Le préfixe de titre garde le contexte : la section
+« Tarifs » de la cantine ne se confond pas avec celle du conservatoire.
+
+Des extraits synthétiques sont ajoutés à partir des champs structurés : horaires, date et lieu d'un événement,
+numéro et date de parution du magazine. Ils rendent ces informations trouvables par une question en langage
+naturel (« quand a lieu le concert de Noël ? »), même quand le corps du texte ne les répète pas.
+
+### Métadonnées et filtres
+
+Chaque extrait porte `nid`, `title`, `url`, `bundle`, `service` (normalisé sans accents) et `changed` (une
+vraie colonne `date`). Les filtres de `search_site` deviennent une clause `WHERE` paramétrée, construite par
+`vector_store.where_clause` : jamais de valeur dans le texte SQL. Le filtre par service garde les contenus sans
+service (actualités, FAQ), souvent les plus récents et les plus pertinents.
+
+### Le stockage : PostgreSQL et pgvector (`app/vector_store.py`)
+
+Une table `extraits`, une ligne par extrait, avec une colonne `embedding` de type `vector(1024)`. La recherche est
+une requête SQL ordinaire :
+
+```sql
+SELECT texte, nid, title, url, bundle, service, changed, 1 - (embedding <=> %s::vector) AS score
+FROM extraits WHERE bundle = %s AND changed >= %s
+ORDER BY embedding <=> %s::vector LIMIT 6
+```
+
+`<=>` est la distance cosinus de pgvector. Choix à connaître :
+
+- **Recherche exacte, sans index HNSW.** À 113 extraits, parcourir toute la table prend moins d'une milliseconde et
+  donne le résultat exact. Un index approché peut perdre des résultats quand on filtre. Au-delà de quelques
+  dizaines de milliers d'extraits, on ajouterait `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)`, avec
+  `hnsw.iterative_scan` pour garder les filtres justes.
+- **Remplacement atomique.** `replace` supprime et recrée la table dans une seule transaction. Le DDL de PostgreSQL
+  est transactionnel : une recherche concurrente lit l'ancien index jusqu'au `COMMIT`.
+- **Pourquoi PostgreSQL** : une base standard, que les équipes d'exploitation connaissent déjà ; environ 30 Mo de
+  mémoire, ce qui compte sur un poste qui fait aussi tourner le LLM ; des filtres en SQL ; et le plein texte natif
+  (`tsvector`, racinisation française) pour une future recherche hybride. MongoDB Atlas Local a été envisagé : il
+  fait l'hybride nativement, mais son moteur de recherche (`mongot`, en Java) coûte au moins un Go de plus.
+- **Sans base** (`VECTOR_DB_URL` vide), `MemoryStore` garde l'index dans le processus, avec la même interface et
+  les mêmes filtres. C'est ce qu'utilisent les tests ; un test d'intégration compare les deux implémentations sur
+  un vrai PostgreSQL quand `TEST_VECTOR_DB_URL` est renseignée.
+
+### Version de l'index
+
+La table `index_meta` stocke la clé de l'index, `f"{INDEX_VERSION}:{EMBED_MODEL}"`. Si l'index est absent, ou
+construit avec un autre modèle d'embeddings ou d'anciennes métadonnées, `search` le reconstruit avant de
+répondre. Changer de modèle d'embeddings ne casse donc jamais la recherche (dimensions incompatibles). On
+incrémente `INDEX_VERSION` quand les métadonnées indexées changent.
+
+### Embeddings
+
+bge-m3, multilingue et bon en français, servi par LM Studio via `/v1/embeddings`. Dans les tests,
+`EMBED_MODEL=fake` active `_FakeEmbeddings` : un hachage de mots, déterministe, sans serveur.
+
+## 9. La lecture de Drupal (`app/drupal_client.py` et `app/content.py`)
+
+### Le client JSON:API
+
+`load_nodes` lit les cinq types de contenu (`page`, `article`, `faq`, `evenement`, `publication`) :
+
+- depuis un Drupal si `DRUPAL_BASE_URL` est renseignée : `GET /jsonapi/node/{bundle}?filter[status]=1&include=field_tags`,
+  en suivant `links.next` pour la pagination ;
+- sinon depuis les fichiers d'export `data/jsonapi/`, au même format (tests et lancement sans Docker).
+
+Détails qui comptent face à un vrai Drupal :
+
+- **Étiquettes** : ce sont des termes de taxonomie. JSON:API renvoie des références dans `relationships` et les
+  noms dans `included`. `resolve_tags` les ramène en liste de noms.
+- **Types de contenu hétérogènes** : un type sans champ `field_tags` fait échouer `include` (HTTP 400) ; le client
+  relit sans `include`. Un type absent (HTTP 404, Drupal installé avant l'ajout du type) est ignoré avec un
+  avertissement.
+- **Champs absents et champs vides** : `meta_description` vaut `None` si le champ n'existe pas pour ce type de
+  contenu, et `""` s'il existe mais est vide. Le copilote ne signale l'absence de meta description que pour les
+  types qui en ont une.
+- **Le texte** : `html_to_text` convertit les titres HTML en `## ...`, ce qui sert ensuite au découpage par section.
+
+Seuls les contenus publiés sont lus (`filter[status]=1`), avec les droits d'un visiteur anonyme : les agents ne
+peuvent pas voir un brouillon.
+
+### Le service de contenus
+
+`app/content.py` contient les règles d'affichage du site : rubrique d'un contenu à partir de ses étiquettes,
+alertes (actualités récentes étiquetées travaux, coupure, fermeture), démarches, agenda à venir, dernier numéro du
+magazine. Les fonctions sont pures (contenus et date en paramètres) et testées. Elles sont partagées par l'API
+et par l'outil `get_agenda` : le site et l'agent ont la même définition de « à venir ».
+
+`NodeStore` garde les contenus en mémoire 60 secondes. Un seul thread rafraîchit à la fois, les autres servent le
+cache. Si Drupal est injoignable, la dernière version connue est servie et une nouvelle tentative a lieu après
+15 secondes.
+
+## 10. L'API et le flux SSE (`app/api.py` et `app/chat_stream.py`)
+
+### Les routes
+
+| Route | Accès | Rôle |
+|---|---|---|
+| `GET /api/articles`, `/alerts`, `/events`, `/publications`, `/demarches`, `/content` | public | Contenus du site React |
+| `POST /api/chat` | public (citoyen), jeton (éditorial) | Un tour de conversation, en SSE |
+| `POST /api/feedback` | public | Retour 👍 / 👎, score Langfuse |
+| `GET /api/health` | public | État, et si Langfuse est actif |
+| `POST /api/reindex` | jeton | Relit Drupal et reconstruit l'index |
+| `GET /api/requests` | jeton | Demandes du CRM (données personnelles) |
+
+Le site React ne parle qu'à cette API, jamais directement à Drupal. Le jeton interne (`API_ADMIN_TOKEN`, comparé à
+temps constant avec `hmac.compare_digest`) désactive les routes internes s'il est absent.
+
+### Le flux SSE
+
+Les événements, dans l'ordre d'un tour : `start`, puis `route`, `tool_call`, `tool_result` et `guardrail` au fil
+des étapes, puis `answer` ou `error`.
+
+Décisions de conception :
+
+- **Un thread par tour, lancé avant le premier `yield`.** Le créneau LLM est libéré dans le `finally` du thread,
+  quand le graphe a fini, même si le client s'est déconnecté. Si le thread démarrait dans le générateur, un client
+  parti avant de lire le flux laisserait le créneau bloqué pour toujours.
+- **Le contenu des outils n'est diffusé qu'à la console interne** (`with_results=internal`). Pour le site public,
+  `ToolResultEvent` n'a pas de champ `content` (`exclude_unset=True`) : le résultat de `get_request_status` ne
+  doit pas circuler vers n'importe quel navigateur.
+- **Le lien Langfuse** n'est exposé qu'à la console interne. Le site public reçoit l'identifiant de trace, qui
+  sert seulement au retour 👍 / 👎.
+- **Les erreurs** donnent un message générique à l'usager. Le détail (serveur de modèles arrêté, modèle absent)
+  reste dans les journaux du serveur.
+
+## 11. La traçabilité avec Langfuse (`app/tracing.py`)
+
+Un tour égale une trace :
+
+| Attribut Langfuse | Valeur |
+|---|---|
+| session | identifiant de conversation |
+| user | mode (citoyen ou éditorial) |
+| tags | mode, route choisie, `garde-fou:<nom>` pour chaque garde-fou déclenché |
+| metadata | route et garde-fous |
+| niveau | `WARNING` si un garde-fou s'est déclenché, `ERROR` si le tour a échoué |
+| enfants | nœuds LangGraph, appels au LLM (prompt, outils proposés, réponse, jetons), outils |
+| score | `retour-usager`, booléen, depuis le bouton 👍 / 👎 |
+
+Les enfants viennent du `CallbackHandler` LangChain de Langfuse, passé dans la configuration de `graph.stream`.
+L'observation racine est ouverte par `trace_turn`, un gestionnaire de contexte qui garantit deux propriétés :
+
+- **sans clés Langfuse, rien ne change** : `trace_turn` renvoie un `TurnTrace` vide ;
+- **Langfuse n'est jamais un point de panne** : chaque appel au SDK est protégé. Les contextes sont empilés dans un
+  `ExitStack` fermé « silencieusement », pour qu'une erreur de Langfuse à la fermeture ne masque pas la réponse.
+
+Le retour 👍 / 👎 utilise un identifiant de score déterministe (`{trace_id}-retour-usager`) : un usager qui change
+d'avis remplace son retour au lieu d'en ajouter un.
+
+Le serveur Langfuse (version figée, base Postgres, ClickHouse, Redis, MinIO) fait partie du compose de la démo
+(`docker/langfuse/compose.yml`). Le projet, le compte et les clés sont créés au démarrage à partir des variables
+`LANGFUSE_INIT_*`, générées localement par `scripts/init_env.py`.
+
+## 12. Le site React (`frontend/`)
+
+React, Vite et TypeScript. Le site reproduit un site municipal (accueil, actualités, agenda, démarches, pages de
+contenu) et contient l'assistant dans un panneau latéral.
+
+- `src/api/sse.ts` : lecture d'un flux SSE renvoyé par un `POST`. Découpe les blocs sur une ligne vide, ignore les
+  commentaires (`: ping`) et les données illisibles, gère les fins de ligne `\r\n`.
+- `src/api/site.ts` : appels à l'API ; `askAssistant` transforme le flux en étapes typées (`ChatStep`) et en
+  réponse finale.
+- `src/components/assistant/AssistantContext.tsx` : état de la conversation. Pendant la réponse, `statusFor`
+  traduit l'étape en cours en langage usager (« Consultation de l'agenda… ») ; les noms d'outils restent dans la
+  trace technique. L'identifiant de conversation est gardé dans le `sessionStorage`.
+- `src/api/schema.gen.ts`, `src/api/types.ts` : types générés depuis l'API, et leurs noms lisibles.
+
+En Docker, le site est construit puis servi par nginx (port 8082), qui transmet `/api` à l'API. En développement,
+Vite fait de même sur le port 5173.
+
+## 13. L'infrastructure Docker
+
+| Service | Rôle |
+|---|---|
+| `db` | MariaDB de Drupal |
+| `drupal` | Drupal 11, installé et rempli au premier démarrage |
+| `vectordb` | PostgreSQL + pgvector : index vectoriel des agents (~30 Mo de mémoire) |
+| `api` | API FastAPI et agents ; indexe Drupal au démarrage |
+| `front` | Site React servi par nginx |
+| `langfuse-*` | Serveur Langfuse et ses dépendances |
+
+Le LLM ne tourne pas dans Docker : sur Mac, un conteneur n'a pas accès au GPU Apple et serait 5 à 10 fois plus
+lent. L'API joint LM Studio sur l'hôte via `host.docker.internal`.
+
+L'installation de Drupal est automatique et reprenable (`docker/drupal/entrypoint.sh`) : `drush site:install`,
+puis `setup.php` (types de contenu et champs, idempotent), puis `import.php` (contenus de `data/jsonapi/`). Un
+fichier témoin versionné (`.demo-ready-v2`) indique que la configuration est faite. Changer sa version rejoue les
+scripts idempotents sur un Drupal déjà installé, ce qui a servi à ajouter les types `evenement` et `publication`.
+
+Au démarrage, l'API attend que Drupal réponde (`python -m app.index --wait 900`), construit l'index, puis lance
+uvicorn.
+
+## 14. La stratégie de test
+
+`EMBED_MODEL=fake python -m pytest tests -q` : environ cent tests, en quelques secondes, sans LLM, sans Docker,
+sans réseau.
+
+| Fichier | Ce qu'il vérifie |
+|---|---|
+| `test_offline.py` | Données, recherche, outils, lecture JSON:API (transport HTTP simulé), graphe de bout en bout avec un LLM scripté |
+| `test_schemas.py` | Routeur en sortie structurée et repli, schémas des outils, message d'erreur, autocorrection du modèle, CRM |
+| `test_guardrail_email.py` | Les cas du garde-fou sur l'e-mail |
+| `test_api.py` | Routes, SSE, sécurité (jeton, limites, validation), libération du créneau LLM |
+| `test_content.py` | Règles d'affichage du site |
+| `test_tracing.py` | Langfuse désactivé, en panne, attributs de trace, score |
+| `test_openapi_export.py` | Fichiers générés à jour, générateur TypeScript |
+| `test_init_env.py` | Création de `.env` et de ses secrets locaux |
+
+Le LLM est simulé par de petites classes qui implémentent `bind`, `bind_tools` et `invoke` : `ScriptedLLM` (une
+route, un appel d'outil, une réponse), `GivesUpLLM` (répond sans outil, pour tester la recherche de repli),
+`SelfCorrectingLLM` (se trompe d'arguments puis corrige), `EmailLLM`. On teste ainsi le comportement du harness
+face à une erreur précise du modèle, ce qu'un vrai modèle ne permet pas de reproduire à coup sûr.
+
+Côté site : `npx tsc -b` et `npx vitest run` (lecture du SSE, appels à l'API, libellés d'état).
+
+Ce que les tests ne couvrent pas : la qualité des réponses d'un vrai modèle. Elle se vérifie en réel, avec les
+traces Langfuse et le scénario de démonstration du README.
+
+## 15. Comparaison avec une architecture base de données et SQL
+
+« Classique » peut désigner deux choses, qui méritent chacune une comparaison :
+
+- **A.** une application web classique : le site interroge sa base en SQL, une recherche plein texte, et au mieux
+  un chatbot à arbre de décision ou une FAQ ;
+- **B.** l'idée qui vient vite quand on ajoute un LLM : le laisser écrire du SQL sur la base de Drupal
+  (*text-to-SQL*).
+
+### Ce que fait cette architecture
+
+```mermaid
+flowchart LR
+    D[(Base Drupal)] --> CMS[Drupal<br/>droits, révisions, workflow]
+    CMS -->|JSON:API, contenus publiés| N[Contenus en mémoire]
+    CMS -->|JSON:API| I[(Index vectoriel<br/>dérivé, reconstructible)]
+    N --> T[Outils typés<br/>et bornés]
+    I --> T
+    T <-->|tool calling| AG[Agents]
+```
+
+Drupal reste la source de vérité et le seul à toucher sa base. Les agents lisent par l'API officielle du CMS et
+agissent par des outils dont chaque argument est typé et validé. L'index vectoriel est une copie dérivée, jetable,
+reconstruite en quelques secondes.
+
+### Face à A : application classique avec SQL et recherche plein texte
+
+| Besoin | Base de données et SQL | Cette architecture |
+|---|---|---|
+| Question formulée librement (« ma fille mange à la cantine, combien je paie avec un QF de 800 ? ») | La recherche plein texte trouve des mots, pas une réponse. L'usager lit la page et applique lui-même la grille. | L'agent trouve la section « Tarifs », applique le quotient familial et donne le montant, avec la source. |
+| Vocabulaire de l'usager différent de celui du site (« ramassage des vieux meubles » / « encombrants ») | Synonymes à maintenir à la main | La recherche sémantique rapproche les sens |
+| Informations contradictoires entre deux pages | Invisible : chaque page est servie telle quelle | Les extraits portent leur date ; l'agent applique la plus récente et signale l'autre |
+| Démarche en plusieurs échanges (signalement, puis nom, puis e-mail) | Formulaire fixe | Conversation ; le code vérifie quand même chaque champ avant l'écriture |
+| Contrôle éditorial (pages obsolètes, contradictions) | Requêtes SQL possibles sur les dates ; rien sur le sens | Contrôles calculés par le code, plus lecture comparée par le modèle |
+| Nouveau type de question | Développer un écran ou une requête | Souvent rien : les outils sont génériques (chercher, filtrer, lire) |
+
+Ce que l'architecture classique fait mieux, et qu'il faut dire honnêtement :
+
+- **le coût et la latence** : une requête SQL prend quelques millisecondes ; un tour d'agent, plusieurs secondes
+  sur un GPU ;
+- **le déterminisme** : la même requête donne le même résultat ; un modèle peut varier ;
+- **l'exactitude des agrégats** : compter, sommer, joindre sur des millions de lignes est le métier d'une base
+  relationnelle. Un LLM ne doit pas le faire à sa place.
+
+C'est pourquoi la démo ne remplace pas le calcul par le modèle : tout ce qui est exact (horaires, dates,
+ancienneté, numéros de suivi, validation) est fait en code, et le modèle s'occupe de comprendre et de formuler.
+L'architecture agentique complète le site, elle ne le remplace pas.
+
+### Face à B : laisser le LLM écrire du SQL sur la base de Drupal
+
+C'est l'alternative la plus tentante et la plus risquée.
+
+| Critère | Text-to-SQL sur la base Drupal | Outils sur JSON:API |
+|---|---|---|
+| Schéma à comprendre | Une table par champ (`node__body`, `node__field_service`...), révisions, langues, `node_field_data` : jointures complexes, faciles à rater | Des documents déjà assemblés, un contenu par objet |
+| Droits d'accès | Contournés : la base contient brouillons, contenus non publiés, comptes utilisateurs | Ceux de Drupal : un visiteur anonyme ne voit que le publié |
+| Sécurité | Il faut un compte en lecture seule, une liste blanche de tables, une analyse des requêtes ; l'injection par le prompt devient de l'injection SQL | Le modèle ne fournit que des arguments typés (enum, dates, formats), validés avant l'exécution |
+| Écriture | Un `INSERT` mal formé, ou contourner la logique métier du CMS | Une action dédiée, avec ses règles en code (verrou, numérotation, délai, validation) |
+| Recherche dans le texte | `LIKE '%cantine%'` sur du HTML | Recherche sémantique par section |
+| Évolution | Une mise à jour de Drupal peut changer le schéma | JSON:API est un contrat stable |
+| Portabilité | Liée à MySQL et au schéma Drupal | Le même découpage se transpose à Ibexa, Salesforce ou tout CMS doté d'une API |
+| Explication en démo | « Le modèle a écrit cette requête » : difficile à valider pour un public métier | « L'agent a cherché ici, lu cette page, et le harness a vérifié ses liens » |
+
+Le text-to-SQL a sa place : un outil d'analyse interne, sur un entrepôt de données au schéma documenté, en lecture
+seule, pour des utilisateurs qui savent valider un résultat. Ce n'est pas le cas d'un assistant public sur le site
+d'une collectivité.
+
+### Les bénéfices, en résumé
+
+1. **Le CMS reste maître.** Droits, publication, révisions et workflow éditorial restent ceux de Drupal. Les
+   agents sont un client de son API comme le site React.
+2. **Une surface d'action bornée.** Neuf outils typés plutôt qu'un langage de requête ouvert : on sait exactement
+   ce que les agents peuvent lire et écrire, et chaque argument est validé.
+3. **Des réponses vérifiables.** Chaque réponse cite ses sources, chaque lien est vérifié, chaque étape est dans la
+   trace Langfuse.
+4. **Une couche de données dérivée et jetable.** L'index se reconstruit depuis Drupal ; il n'y a pas de seconde
+   base à synchroniser à la main.
+5. **Un modèle interchangeable.** API compatible OpenAI : LM Studio en local, vLLM ou un hébergeur français en
+   production, sans toucher au code. Pour le secteur public, les données peuvent rester sur l'infrastructure de
+   la collectivité.
+6. **Une transposition directe vers MCP.** Les outils exposent des capacités du CMS (chercher, lire, filtrer,
+   créer), pas des réponses toutes faites : c'est exactement la forme d'un serveur MCP pour Drupal.
+
+## 16. Limites connues et évolutions pour la production
+
+| Limite dans la démo | En production |
+|---|---|
+| Index entièrement reconstruit à la demande (`POST /api/reindex`), recherche vectorielle seule | Mise à jour incrémentale sur l'enregistrement d'un contenu (hook Drupal ou webhook), et recherche hybride : plein texte de PostgreSQL et vecteurs, fusionnés par RRF |
+| Mémoire `MemorySaver` en mémoire, perdue au redémarrage, un seul processus | Checkpointer Postgres ou Redis de LangGraph |
+| Limite de débit en mémoire | Limite au niveau de la passerelle (nginx, API gateway) ou dans Redis |
+| CRM dans un fichier JSON | Connecteur vers le vrai CRM (Salesforce Service Cloud), avec le même schéma `Demande` en entrée |
+| Contenus lus en anonyme uniquement | Authentification JSON:API (OAuth) pour le copilote éditorial, qui pourrait lire les brouillons |
+| Qualité vérifiée par le scénario de démo | Jeu d'évaluation (questions, réponses attendues, sources) rejoué à chaque changement de prompt ou de modèle, scores dans Langfuse |
+| Le copilote propose, le contributeur recopie | Création de révisions en brouillon dans Drupal, soumises au workflow de validation |
+
+## 17. Questions fréquentes
+
+**Pourquoi LangGraph plutôt qu'un simple agent LangChain ?**
+Pour un graphe explicite : un routeur, des agents spécialisés, et des garde-fous insérés à un endroit précis de
+la boucle. La mémoire par fil (checkpointer) et le streaming par nœud (`stream_mode="updates"`) sont fournis. Le
+graphe tient en une fonction de vingt lignes, lisible par toute l'équipe.
+
+**Pourquoi un routeur et plusieurs agents, et pas un seul agent avec tous les outils ?**
+Un modèle de 14B choisit mal au-delà de trois ou quatre outils. Le routeur est un appel court en sortie
+structurée ; chaque agent a ensuite un prompt et des outils réduits. Le routeur est aussi l'endroit où l'on
+bloque le hors-sujet sans dépenser un tour d'agent.
+
+**Comment évitez-vous les hallucinations ?**
+Par couches : outils qui renvoient des faits datés et sourcés ; prompts qui interdisent d'inventer et imposent de
+citer ; recherche de repli quand le modèle répond sans avoir lu ; liens vérifiés contre les contenus réels ;
+arguments validés par schéma ; provenance de l'e-mail vérifiée. Aucune couche n'est parfaite, l'ensemble rend
+l'erreur rare et visible dans la trace.
+
+**Que se passe-t-il si le modèle renvoie n'importe quoi au routeur ?**
+La sortie est contrainte par le schéma côté serveur, puis validée par Pydantic. Si elle reste inexploitable, ou si
+le serveur ne répond pas, des règles choisissent la route, et le garde-fou `routage_de_secours` apparaît dans la
+trace. Un test couvre les deux cas.
+
+**Et si le modèle passe de mauvais arguments à un outil ?**
+Le `ToolNode` valide avec le schéma Pydantic avant d'exécuter. Le modèle reçoit un message en français qui dit
+quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : « trottoir » corrigé en
+« encombrants ».
+
+**Pourquoi la recherche vectorielle et pas la recherche de Drupal ?**
+La recherche de Drupal (Search API) est lexicale par défaut ; les usagers n'emploient pas les mots du site. En
+production, la bonne cible est hybride : Search API avec un moteur qui combine lexical et vectoriel. Le découpage
+par section et les filtres sur les métadonnées se transposent tels quels.
+
+**Pourquoi PostgreSQL plutôt qu'une base vectorielle dédiée ?**
+À cette échelle, une base dédiée n'apporte rien. pgvector donne la recherche vectorielle dans une base que les
+équipes savent déjà sauvegarder, surveiller et sécuriser, avec les filtres en SQL et le plein texte pour
+l'hybride. Sur le poste de démo, elle coûte une trentaine de Mo, quand le LLM en occupe douze Go. Tout passe par
+`index.search()` : changer de moteur ne toucherait que `app/vector_store.py`.
+
+**Comment savez-vous que ça marche ?**
+Une centaine de tests hors ligne pour le code et le harness. Pour la qualité des réponses : le scénario de démo,
+les traces Langfuse (route, outils, garde-fous) et le retour 👍 / 👎 des usagers. L'étape suivante serait un jeu
+d'évaluation rejoué automatiquement.
+
+**Pourquoi un modèle local ?**
+Pour la démonstration : aucune donnée ne sort de la machine. Pour le secteur public, c'est souvent une exigence.
+Le code parle l'API compatible OpenAI : passer à vLLM sur un serveur de la collectivité, ou à un hébergeur
+français, ne demande que de changer l'adresse dans `.env`.
+
+**Comment passeriez-vous à l'échelle ?**
+L'API est sans état, sauf la mémoire des conversations et la limite de débit : les deux passent dans Redis ou
+Postgres. Le LLM se sert avec vLLM (traitement par lots, plusieurs requêtes en parallèle). L'index passe dans le
+moteur de recherche du site.
+
+**Qu'est-ce qui changerait avec MCP ?**
+Les outils deviendraient un serveur MCP pour Drupal, réutilisable par d'autres clients (un assistant de
+développement, un autre agent). Le découpage resterait le même, puisqu'il expose déjà des capacités du CMS et
+non des réponses.
+
+**Quelle place pour l'humain ?**
+Le copilote éditorial propose et le contributeur décide : rien n'est publié sans validation. Côté usager,
+l'assistant oriente vers l'accueil de la mairie quand l'information n'est pas sur le site, et les demandes
+arrivent dans le CRM, traitées par des agents municipaux.

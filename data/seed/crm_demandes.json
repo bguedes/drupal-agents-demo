@@ -1,0 +1,62 @@
+[
+  {
+    "numero": "VLM-2026-0001",
+    "categorie": "voirie",
+    "description": "Nid-de-poule profond devant le 8 avenue Jean-Jaurès",
+    "nom": "Claire Martin",
+    "email": "claire.martin@example.com",
+    "statut": "Clôturée",
+    "cree_le": "2026-09-14T10:12:00",
+    "delai_cible": "15 jours"
+  },
+  {
+    "numero": "VLM-2026-0002",
+    "categorie": "proprete",
+    "description": "Dépôt sauvage de cartons rue des Peupliers",
+    "nom": "Karim Benali",
+    "email": "k.benali@example.com",
+    "statut": "Clôturée",
+    "cree_le": "2026-10-02T08:45:00",
+    "delai_cible": "15 jours"
+  },
+  {
+    "numero": "VLM-2026-0003",
+    "categorie": "voirie",
+    "description": "Lampadaire clignotant à l'angle rue Pasteur et rue de la Gare",
+    "nom": "Sophie Durand",
+    "email": "sophie.durand@example.com",
+    "statut": "En cours",
+    "cree_le": "2026-11-20T18:30:00",
+    "delai_cible": "15 jours"
+  },
+  {
+    "numero": "VLM-2026-0004",
+    "categorie": "encombrants",
+    "description": "Rendez-vous pour l'enlèvement d'un canapé et d'un matelas, 3 rue des Vergers",
+    "nom": "Lucas Petit",
+    "email": "lucas.petit@example.com",
+    "statut": "Planifiée le 18/12/2026",
+    "cree_le": "2026-12-04T09:05:00",
+    "delai_cible": "15 jours"
+  },
+  {
+    "numero": "VLM-2026-0005",
+    "categorie": "voirie",
+    "description": "Plaque d'égout descellée et dangereuse devant l'école Jules-Ferry",
+    "nom": "Nathalie Roux",
+    "email": "n.roux@example.com",
+    "statut": "Clôturée",
+    "cree_le": "2026-12-07T07:50:00",
+    "delai_cible": "24 heures"
+  },
+  {
+    "numero": "VLM-2026-0006",
+    "categorie": "education",
+    "description": "Erreur de facturation de la cantine sur le Portail Famille en novembre",
+    "nom": "Thomas Leroy",
+    "email": "thomas.leroy@example.com",
+    "statut": "En attente de l'usager",
+    "cree_le": "2026-12-09T14:20:00",
+    "delai_cible": "15 jours"
+  }
+]

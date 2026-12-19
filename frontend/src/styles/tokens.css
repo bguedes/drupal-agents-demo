@@ -1,0 +1,22 @@
+/* Charte : bleu nuit + cyan, titres condensés en capitales */
+:root {
+  --navy: #030c36;
+  --navy-2: #0b1a5c;
+  --navy-3: #12267a;
+  --cyan: #00c1e0;
+  --cyan-dark: #0086a0; /* cyan assombri : contraste suffisant pour du texte sur blanc */
+  --sky: #87becb;
+  --grey-bg: #efefef;
+  --grey-text: #3f3f3f;
+  --grey-mute: #686868;
+  --white: #fff;
+  --alert: #c90c0f;
+  --font-body: 'Barlow', 'Franklin Gothic Medium', Tahoma, sans-serif;
+  --font-cond: 'Barlow Condensed', Impact, sans-serif;
+  --font-display: 'Bebas Neue', Impact, sans-serif;
+  --container: 1200px;
+  --radius: 4px;
+  --radius-lg: 10px;
+  --shadow: 0 20px 50px rgba(3, 12, 54, 0.18);
+  --header-h: 92px;
+}

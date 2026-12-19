@@ -1,0 +1,120 @@
+# Démo « Agents IA sur Drupal »
+#
+#   python3 scripts/init_env.py      une seule fois : crée .env et ses secrets locaux
+#   docker compose up --build        puis ouvrir http://localhost:8082 (site public), http://localhost:8000/docs (API),
+#                                    http://localhost:8081 (Drupal) et http://localhost:3000 (traces Langfuse)
+#
+# Premier lancement : construction des images et installation automatique de Drupal (5 à 10 minutes).
+#
+# Le LLM tourne sur la machine hôte (LM Studio, ou tout serveur à l'API compatible OpenAI) : sur Mac, Docker n'a pas accès au GPU Apple,
+# un LLM dans un conteneur y serait 5 à 10 fois plus lent. Les conteneurs le joignent via host.docker.internal.
+# Choix du serveur de modèles et des modèles : fichier .env (voir .env.example et README).
+
+# Langfuse (traçabilité des agents) : services langfuse-* décrits dans docker/langfuse/compose.yml
+include:
+  - path: docker/langfuse/compose.yml
+    project_directory: .
+    env_file: .env
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: drupal
+      MARIADB_USER: drupal
+      MARIADB_PASSWORD: drupal
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Vrai Drupal 11 : installé au premier démarrage, avec les types de contenu de la démo et les contenus fictifs
+  drupal:
+    build: ./docker/drupal
+    image: drupal-agents-demo-drupal:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DRUPAL_DB_HOST: db
+      DRUPAL_DB_NAME: drupal
+      DRUPAL_DB_USER: drupal
+      DRUPAL_DB_PASSWORD: drupal
+      DRUPAL_ADMIN_PASSWORD: ${DRUPAL_ADMIN_PASSWORD:-admin}
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ./data/jsonapi:/opt/setup/jsonapi:ro     # contenus fictifs à importer
+      - drupal_sites:/opt/drupal/web/sites        # settings.php et fichiers, conservés entre deux lancements
+    healthcheck:
+      # -g : sans lui, curl interprète les crochets de l'URL et échoue (code 3)
+      test: ["CMD", "curl", "-fsg", "-o", "/dev/null", "http://localhost/jsonapi/node/page?page[limit]=1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 600s
+
+  # Index vectoriel des agents : PostgreSQL + pgvector (une ligne par extrait, colonne embedding de type vector).
+  # Mémoire limitée (113 extraits) pour laisser la place au LLM. Exploration avec un client SQL (DBeaver, Postico,
+  # pgAdmin) sur localhost:5433, base agents, utilisateur valmont, mot de passe VECTOR_DB_PASSWORD du fichier .env.
+  vectordb:
+    image: pgvector/pgvector:0.8.1-pg17
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: agents
+      POSTGRES_USER: valmont
+      POSTGRES_PASSWORD: ${VECTOR_DB_PASSWORD:?manquant dans .env, lancez python3 scripts/init_env.py}
+    ports:
+      - "127.0.0.1:${VECTOR_DB_PORT:-5433}:5432"   # accessible depuis la machine seulement
+    volumes:
+      - vectordb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U valmont -d agents"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # API FastAPI du site public : contenus Drupal pour le front React + assistant citoyen
+  api:
+    build: .
+    image: drupal-agents-demo:latest
+    # Commande de l'image : attend Drupal, indexe ses contenus, puis lance l'API (voir Dockerfile)
+    depends_on:
+      vectordb:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DRUPAL_BASE_URL: ${DOCKER_DRUPAL_BASE_URL:-http://drupal}
+      SITE_URL: ${DOCKER_SITE_URL:-http://localhost:8081}
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://host.docker.internal:1234/v1}
+      VECTOR_DB_URL: postgresql://valmont:${VECTOR_DB_PASSWORD}@vectordb:5432/agents
+      # Langfuse de la démo, joint par le réseau Docker ; liens de trace ouverts dans le navigateur sur localhost
+      LANGFUSE_BASE_URL: ${DOCKER_LANGFUSE_BASE_URL:-http://langfuse-web:3000}
+      LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:-http://localhost:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - crm:/app/data/crm
+
+  # Site public React (charte de la ville) : http://localhost:8082 (le port 3000 est laissé à Langfuse)
+  front:
+    build: ./frontend
+    image: drupal-agents-demo-front:latest
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8082:80"
+
+volumes:
+  db:
+  drupal_sites:
+  vectordb:
+  crm:

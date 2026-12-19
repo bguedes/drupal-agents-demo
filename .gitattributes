@@ -1,0 +1,6 @@
+# Scripts exécutés dans les conteneurs Linux : fins de ligne Unix, même après un clone sous Windows
+*.sh text eol=lf
+*.php text eol=lf
+Dockerfile text eol=lf
+# CSV générés par le module csv de Python (fins de ligne CRLF de la RFC 4180) : laissés tels quels
+*.csv -text

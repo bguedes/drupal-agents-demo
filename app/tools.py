@@ -1,0 +1,381 @@
+"""Outils appelables par les agents (tool calling).
+
+Les arguments de chaque outil sont décrits et validés par un schéma Pydantic (app/tool_schemas.py)."""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+import unicodedata
+from datetime import datetime
+from functools import lru_cache
+
+from langchain_core.tools import tool
+from pydantic import TypeAdapter, ValidationError
+
+from . import config, content, index
+from . import tool_schemas as S
+from .drupal_client import Node, load_nodes
+from .fr_dates import date_span
+from .schemas import Demande
+
+log = logging.getLogger("valmont.tools")
+
+
+@lru_cache
+def _nodes() -> tuple[Node, ...]:
+    return tuple(load_nodes())
+
+
+def refresh() -> int:
+    """Relit les contenus Drupal et reconstruit l'index : à appeler après une modification dans le back-office
+    (sinon les outils qui lisent les métadonnées gardent l'ancienne liste en cache). Renvoie le nombre d'extraits."""
+    _nodes.cache_clear()
+    return index.build_index()
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+def _find_node(ref: str) -> Node | None:
+    """Retrouve un contenu par URL, alias, nid ou titre approché."""
+    ref_n = _norm(ref.strip())
+    for n in _nodes():
+        if ref_n in (_norm(n.url), _norm(n.url.replace(config.SITE_URL, "")), str(n.nid)):
+            return n
+    words = set(re.findall(r"\w{3,}", ref_n))
+    best, best_score = None, 0
+    for n in _nodes():
+        score = len(words & set(re.findall(r"\w{3,}", _norm(n.title))))
+        if score > best_score:
+            best, best_score = n, score
+    return best
+
+
+def known_urls() -> set[str]:
+    return {n.url.rstrip("/") for n in _nodes()} | {config.SITE_URL.rstrip("/")}
+
+
+def sanitize_links(text: str) -> tuple[str, list[str]]:
+    """Retire les liens inventés par le modèle : seuls les liens vers des contenus réels du site sont gardés.
+    Un lien Markdown inconnu devient son libellé ; une URL nue inconnue est supprimée."""
+    allowed, removed = known_urls(), []
+
+    def md(m):
+        url = m.group(2).strip()
+        if url.rstrip("/") in allowed:
+            return m.group(0)
+        removed.append(url)
+        return m.group(1)
+
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", md, text)
+
+    def bare(m):
+        url = m.group(0).rstrip(".,;:!?»)")
+        if url.rstrip("/") in allowed:
+            return m.group(0)
+        removed.append(url)
+        return m.group(0)[len(url):]
+
+    text = re.sub(r"(?<![(\[])https?://[^\s<>\]]+", bare, text)
+    return text, removed
+
+
+def _fmt_hit(h: dict) -> str:
+    return (f"[{index.TYPE_LABELS.get(h['bundle'], h['bundle'])} | mise à jour le {h['changed']} | {h['url']}]\n"
+            f"{h['text']}")
+
+
+# ---------- Outils de l'assistant citoyen ----------
+
+def _bundle(content_type: str) -> str | None:
+    """Type Drupal à filtrer ; « all » = pas de filtre. Les variantes sont déjà ramenées aux valeurs du schéma."""
+    return None if content_type == "all" else content_type
+
+
+RELATED_MIN_TAGS = 2   # étiquettes communes pour qu'une actualité porte sur le même sujet qu'une page
+RELATED_TEXT_CHARS = 900
+MAX_NEWER_NEWS = 2     # au plus, dans l'ordre des pages trouvées : ne pas noyer les résultats
+NEWER_NEWS = "actualites_plus_recentes"  # clé de l'artefact de search_site (lue par graph.guardrails_of)
+
+
+def _tags(n: Node) -> set[str]:
+    return {_norm(t) for t in n.tags}
+
+
+def newer_news(hits: list[dict]) -> list[tuple[str, Node]]:
+    """Actualités plus récentes qu'une page trouvée et sur le même sujet (au moins RELATED_MIN_TAGS étiquettes de
+    taxonomie communes), absentes des résultats : (url de la page, actualité). Une page de démarche n'est pas
+    toujours mise à jour quand une actualité annonce un changement (nouveaux tarifs...) ; sans ce complément, la
+    recherche vectorielle peut classer la page, longue et détaillée, loin devant l'actualité, courte."""
+    nodes = {n.url: n for n in _nodes()}
+    seen = {h["url"] for h in hits}
+    found = []
+    for h in hits:
+        page = nodes.get(h["url"])
+        if h["bundle"] != "page" or page is None:
+            continue
+        for n in _nodes():
+            if (n.bundle == "article" and n.url not in seen and n.changed > page.changed
+                    and len(_tags(n) & _tags(page)) >= RELATED_MIN_TAGS):
+                seen.add(n.url)
+                found.append((page.url, n))
+    return found[:MAX_NEWER_NEWS]
+
+
+def _fmt_news(n: Node) -> str:
+    return (f"[Actualité plus récente sur le même sujet | mise à jour le {n.changed.isoformat()} | {n.url}]\n"
+            f"{n.title}\n{n.text[:RELATED_TEXT_CHARS]}")
+
+
+@tool(args_schema=S.SearchSiteArgs, response_format="content_and_artifact")
+def search_site(query: str, content_type: str = "all", service: str = "", updated_after: str = "") -> tuple[str, dict]:
+    """OUTIL PRINCIPAL. Recherche dans le texte de tous les contenus du site (pages démarches, actualités, FAQ,
+    événements de l'agenda, magazine municipal) :
+    tarifs, conditions, pièces à fournir, délais, procédures, actualités. Retourne les extraits les plus pertinents,
+    avec leur URL et leur date de mise à jour. Utiliser une question en langage naturel, sans filtre en général.
+    Filtres optionnels, seulement si l'usager les demande explicitement :
+    - content_type : "page" (démarches), "article" (actualités), "faq", "evenement" (agenda),
+      "publication" (magazine) ou "all" (défaut) ;
+    - service : nom d'un service municipal (les contenus sans service restent inclus) ;
+    - updated_after : date AAAA-MM-JJ, pour ne garder que les contenus mis à jour depuis."""
+    filters = {"bundle": _bundle(content_type), "service": service or None, "updated_after": updated_after or None}
+    hits = index.search(query, k=6, **filters)
+    note = ""
+    if not hits and any(filters.values()):  # filtre trop strict (ex. libellé de service inexact) : on l'élargit
+        hits = index.search(query, k=6)
+        note = "(Aucun résultat avec ces filtres : résultats sans filtre.)\n\n"
+    # Harness : chaque page trouvée est suivie des actualités plus récentes sur le même sujet (taxonomie Drupal)
+    news = newer_news(hits)
+    blocks, placed = [], set()
+    for h in hits:
+        blocks.append(_fmt_hit(h))
+        if h["url"] not in placed:  # après le premier extrait de la page seulement
+            placed.add(h["url"])
+            blocks.extend(_fmt_news(n) for page_url, n in news if page_url == h["url"])
+    return note + ("\n\n".join(blocks) or "Aucun contenu trouvé."), {NEWER_NEWS: [n.url for _, n in news]}
+
+
+QUERYABLE_FIELDS = ("titre", "url", "type", "service", "horaires", "tags", "mise_a_jour", "meta_description", "resume",
+                    "date_evenement", "lieu")
+
+
+def _field(n: Node, name: str) -> str:
+    return {
+        "titre": n.title, "url": n.url, "type": index.TYPE_LABELS.get(n.bundle, n.bundle), "service": n.service,
+        "horaires": n.horaires, "tags": ", ".join(n.tags), "mise_a_jour": n.changed.isoformat(),
+        "meta_description": n.meta_description or "", "resume": n.text[:300].replace("\n", " "),
+        "date_evenement": date_span(n.date_start, n.date_end) if n.date_start else "", "lieu": n.place,
+    }.get(name, "")
+
+
+@tool(args_schema=S.QueryContentArgs)
+def query_content(content_type: str = "all", service: str = "", tag: str = "", title_contains: str = "",
+                  updated_before: str = "", updated_after: str = "", fields: str = "titre,url,mise_a_jour") -> str:
+    """INVENTAIRE uniquement : liste des contenus selon leurs métadonnées (comme une vue Drupal), par exemple
+    « les actualités depuis octobre » ou « les pages du service Éducation ». Ne lit PAS le texte des contenus :
+    pour un tarif, une condition ou un délai, utiliser search_site.
+    Filtres optionnels (combinables, à utiliser avec parcimonie) :
+    - content_type : "page", "article", "faq", "evenement", "publication" ou "all" ;
+    - service : nom du service municipal (seules les pages démarches ont un service) ;
+    - tag : mot-clé (ex. "tarifs", "travaux") ;
+    - title_contains : mot présent dans le titre ;
+    - updated_before / updated_after : dates AAAA-MM-JJ.
+    fields : champs à renvoyer, séparés par des virgules, parmi
+    titre, url, type, service, horaires, tags, mise_a_jour, meta_description, resume, date_evenement, lieu."""
+    bundle = _bundle(content_type)
+    wanted = [f.strip() for f in fields.split(",") if f.strip() in QUERYABLE_FIELDS] or ["titre", "url", "mise_a_jour"]
+    rows = []
+    for n in _nodes():
+        if bundle and n.bundle != bundle:
+            continue
+        if service and _norm(service) not in _norm(n.service):
+            continue
+        if tag and not any(_norm(tag) in _norm(t) for t in n.tags):
+            continue
+        if title_contains and _norm(title_contains) not in _norm(n.title):
+            continue
+        if updated_before and n.changed.isoformat() >= updated_before:
+            continue
+        if updated_after and n.changed.isoformat() < updated_after:
+            continue
+        rows.append(n)
+    if not rows:
+        services = ", ".join(sorted({n.service for n in _nodes() if n.service}))
+        return ("Aucun contenu ne correspond à ces filtres (ils sont peut-être trop restrictifs : seules les pages "
+                f"démarches ont un service). Services existants : {services}. "
+                "Pour une question sur le contenu (tarif, condition, délai), utilisez search_site.")
+    rows.sort(key=lambda n: n.changed, reverse=True)
+    lines = [" | ".join(f"{f} : {_field(n, f)}" for f in wanted) for n in rows[:30]]
+    more = f"\n({len(rows) - 30} autres résultats non affichés)" if len(rows) > 30 else ""
+    return f"{len(rows)} contenu(s) :\n- " + "\n- ".join(lines) + more
+
+
+MAX_AGENDA_ITEMS = 15
+
+
+@tool(args_schema=S.AgendaArgs)
+def get_agenda(start_date: str = "", end_date: str = "", category: str = "") -> str:
+    """AGENDA de la ville : événements à venir ou en cours (concerts, cérémonies, conseils municipaux,
+    expositions...), avec date, lieu et URL. À utiliser pour « que se passe-t-il ce week-end ? »,
+    « quand a lieu le prochain conseil municipal ? ». Ne PAS l'utiliser pour les horaires d'un service
+    (get_opening_hours), ni pour une démarche ou une actualité (search_site).
+    - start_date / end_date : dates AAAA-MM-JJ (par défaut : à partir d'aujourd'hui, sans limite) ;
+    - category : mot de la catégorie ou du titre (ex. "concert", "conseil municipal")."""
+    try:
+        start = datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else content.reference_date()
+        end = datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else None
+    except ValueError:
+        return "Date invalide : utilisez le format AAAA-MM-JJ."
+    events = content.events_between(_nodes(), start, end)
+    if category:
+        q = _norm(category)
+        events = [n for n in events if q in _norm(n.category) or q in _norm(n.title)
+                  or any(q in _norm(t) for t in n.tags)]
+    if not events:
+        return ("Aucun événement trouvé dans l'agenda pour ces critères (l'agenda ne contient que les événements "
+                "à venir ou en cours). Pour une information hors agenda, utilisez search_site.")
+    lines = [f"- {n.title} : {date_span(n.date_start, n.date_end)}"
+             + (f", {n.place}" if n.place else "") + f" ({n.category or 'agenda'}) [source : {n.url}]"
+             for n in events[:MAX_AGENDA_ITEMS]]
+    return "\n".join(lines)
+
+
+@tool(args_schema=S.OpeningHoursArgs)
+def get_opening_hours(service: str) -> str:
+    """Donne les horaires d'ouverture d'un service municipal (mairie, état civil, piscine,
+    médiathèque, déchetterie, CCAS, urbanisme...)."""
+    q = _norm(service)
+    rows = [n for n in _nodes() if n.horaires and (q in _norm(n.service) or q in _norm(n.title)
+                                                   or any(q in _norm(t) for t in n.tags))]
+    if not rows:
+        rows = [n for n in _nodes() if n.horaires]
+        return "Service non trouvé. Services disponibles : " + ", ".join(sorted({n.service for n in rows}))
+    return "\n".join(f"- {n.service} ({n.title}) : {n.horaires} [source : {n.url}, mise à jour le {n.changed}]"
+                     for n in rows)
+
+
+# ---------- Outils de l'agent démarches (simule un CRM type Salesforce Service Cloud) ----------
+
+# Plusieurs tours peuvent tourner en parallèle (API) : lecture, numérotation et écriture du CRM sous verrou
+_crm_lock = threading.Lock()
+
+
+_demandes = TypeAdapter(list[Demande])
+
+
+class CrmFileError(RuntimeError):
+    """Le fichier du CRM ne respecte plus le format attendu : on s'arrête au lieu de l'écraser."""
+
+
+def load_crm() -> list[Demande]:
+    """Demandes du CRM, chacune validée par le modèle Demande."""
+    path = config.CRM_FILE
+    if not path.exists():  # premier lancement : on part de l'historique fictif
+        path = config.DATA_DIR / "seed" / "crm_demandes.json"
+        if not path.exists():
+            return []
+    try:
+        return _demandes.validate_json(path.read_bytes())
+    except ValidationError as exc:
+        log.error("Fichier CRM invalide (%s) : %s", path, exc)
+        raise CrmFileError(f"Fichier CRM invalide : {path}") from exc
+
+
+@tool(args_schema=S.CreateRequestArgs)
+def create_request(category: str, description: str, citizen_name: str, citizen_email: str) -> str:
+    """Crée une demande citoyenne dans le CRM de la ville et renvoie son numéro de suivi.
+    N'appeler qu'après avoir obtenu le nom et l'adresse e-mail de l'usager. Les arguments (catégorie parmi une
+    liste fermée, e-mail valide) sont vérifiés par le schéma avant l'appel."""
+    delai = "24 heures" if any(w in _norm(description) for w in ("danger", "urgent", "securite")) else "15 jours"
+    with _crm_lock:
+        demandes = load_crm()
+        numero = f"VLM-{config.TODAY.year}-{len(demandes) + 1:04d}"
+        demandes.append(Demande(numero=numero, categorie=category, description=description, nom=citizen_name,
+                                email=citizen_email, statut="Nouvelle",
+                                cree_le=datetime.now().replace(microsecond=0), delai_cible=delai))
+        config.CRM_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # Écriture atomique : un fichier à moitié écrit ne doit jamais être relu
+        tmp = config.CRM_FILE.with_suffix(".tmp")
+        tmp.write_bytes(_demandes.dump_json(demandes, indent=2))
+        os.replace(tmp, config.CRM_FILE)
+    return f"Demande créée : numéro {numero}, catégorie {category}, délai de traitement cible {delai}."
+
+
+@tool(args_schema=S.RequestStatusArgs)
+def get_request_status(request_number: str) -> str:
+    """Donne le statut d'une demande citoyenne à partir de son numéro (ex. VLM-2026-0001)."""
+    for d in load_crm():
+        if d.numero == request_number:  # déjà normalisé par le schéma (majuscules, sans espaces)
+            return (f"Demande {d.numero} ({d.categorie}) : statut « {d.statut} », "
+                    f"créée le {d.cree_le.date().isoformat()}, délai cible {d.delai_cible}.")
+    return "Aucune demande trouvée avec ce numéro."
+
+
+# ---------- Outils du copilote éditorial ----------
+
+@tool(args_schema=S.StaleContentArgs)
+def list_stale_content(months: int = 12) -> str:
+    """Liste les contenus du site non mis à jour depuis plus de `months` mois,
+    ainsi que les pages sans meta description (SEO)."""
+    lines = []
+    for n in sorted(_nodes(), key=lambda n: n.changed):
+        age = (config.TODAY - n.changed).days // 30
+        issues = []
+        if age >= months:
+            issues.append(f"non mis à jour depuis {age} mois")
+        if n.meta_description is not None and not n.meta_description.strip():
+            issues.append("meta description manquante")
+        if issues:
+            lines.append(f"- {n.title} ({index.TYPE_LABELS[n.bundle]}, {n.url}, modifié le {n.changed}) : "
+                         + ", ".join(issues))
+    return "\n".join(lines) or "Aucun contenu à signaler."
+
+
+@tool(args_schema=S.CompareSourcesArgs)
+def compare_sources(topic: str) -> str:
+    """Rassemble tout ce que le site dit sur un sujet (tarifs, horaires, délais...), regroupé par contenu
+    et trié du plus récent au plus ancien, pour repérer les informations contradictoires."""
+    hits = index.search(topic, k=8)
+    by_node: dict[int, list[dict]] = {}
+    for h in hits:
+        by_node.setdefault(h["nid"], []).append(h)
+    groups = sorted(by_node.values(), key=lambda hs: hs[0]["changed"], reverse=True)
+    out = []
+    for hs in groups:
+        h = hs[0]
+        out.append(f"### {h['title']} ({index.TYPE_LABELS[h['bundle']]}, modifié le {h['changed']}, {h['url']})\n"
+                   + "\n".join(x["text"].split("\n", 1)[-1] for x in hs))
+    return "\n\n".join(out) or "Aucun contenu trouvé."
+
+
+@tool(args_schema=S.AuditPageArgs)
+def audit_page(page: str) -> str:
+    """Audit éditorial d'une page (URL, alias ou titre) : fraîcheur, années citées dépassées,
+    meta description, phrases longues (lisibilité / FALC). Renvoie aussi le texte complet de la page."""
+    n = _find_node(page)
+    if not n:
+        return "Page introuvable."
+    text = n.text
+    findings = []
+    age = (config.TODAY - n.changed).days // 30
+    findings.append(f"Dernière mise à jour : {n.changed} (il y a {age} mois)")
+    old_years = sorted({int(y) for y in re.findall(r"\b(20\d\d)\b", text) if int(y) < config.TODAY.year})
+    if old_years:
+        findings.append(f"Années citées potentiellement dépassées : {', '.join(map(str, old_years))}")
+    if n.meta_description is not None:
+        md = n.meta_description.strip()
+        findings.append("Meta description : manquante" if not md else f"Meta description : {len(md)} caractères")
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    long_ones = [s for s in sentences if len(s.split()) > 25]
+    findings.append(f"Nombre de mots : {len(text.split())}, phrases de plus de 25 mots : {len(long_ones)}")
+    return (f"AUDIT de « {n.title} » ({n.url})\n- " + "\n- ".join(findings)
+            + f"\n\nTEXTE DE LA PAGE :\n{text}")
+
+
+CITIZEN_INFO_TOOLS = [search_site, get_opening_hours, get_agenda, query_content]
+DEMARCHES_TOOLS = [search_site, create_request, get_request_status]
+EDITORIAL_TOOLS = [list_stale_content, compare_sources, audit_page, query_content]

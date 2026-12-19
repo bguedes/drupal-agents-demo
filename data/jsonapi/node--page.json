@@ -1,0 +1,969 @@
+{
+  "jsonapi": {
+    "version": "1.0"
+  },
+  "data": [
+    {
+      "type": "node--page",
+      "id": "c9ac2e4b-015e-570e-8be6-465de4b2bdaa",
+      "attributes": {
+        "drupal_internal__nid": 1,
+        "title": "Contacter la mairie",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-09-02T09:00:00+01:00",
+        "changed": "2026-09-02T09:00:00+01:00",
+        "path": {
+          "alias": "/mairie/contact",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La mairie de Valmont-sur-Seine vous accueille au 1 place de la République, 78990 Valmont-sur-Seine.</p>\n<p>Téléphone : 01 30 00 00 00. Courriel : contact@valmont-sur-seine.fr.</p>\n<h2>Horaires d'ouverture</h2><p>Du lundi au vendredi de 8h30 à 12h et de 13h30 à 17h30. Le samedi de 9h à 12h, uniquement pour l'état civil et les retraits de titres d'identité.</p>\n<p>La mairie est accessible aux personnes à mobilité réduite. Un parking gratuit de 40 places se trouve derrière l'hôtel de ville.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "mairie",
+          "horaires",
+          "contact"
+        ],
+        "field_service": "Accueil",
+        "field_horaires": "Lundi au vendredi : 8h30-12h et 13h30-17h30. Samedi : 9h-12h.",
+        "field_meta_description": "Horaires, adresse et contacts de la mairie de Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/c9ac2e4b-015e-570e-8be6-465de4b2bdaa"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "96095869-aa74-5b40-a8aa-0e5faf0be6ec",
+      "attributes": {
+        "drupal_internal__nid": 2,
+        "title": "État civil : actes de naissance, mariage et décès",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-03-14T09:00:00+01:00",
+        "changed": "2025-03-14T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/etat-civil",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le service état civil délivre les copies et extraits d'actes de naissance, de mariage et de décès pour les événements survenus à Valmont-sur-Seine.</p>\n<h2>Comment faire ?</h2><p>La demande est gratuite. Vous pouvez la faire en ligne sur service-public.fr, par courrier, ou au guichet sur présentation d'une pièce d'identité.</p>\n<p>Le service est ouvert du lundi au vendredi de 8h30 à 12h et de 13h30 à 17h30. Il est fermé le samedi.</p>\n<p>Délai d'envoi par courrier : environ 5 jours ouvrés.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "état civil",
+          "actes",
+          "horaires"
+        ],
+        "field_service": "État civil",
+        "field_horaires": "Lundi au vendredi : 8h30-12h et 13h30-17h30. Samedi : fermé.",
+        "field_meta_description": ""
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/96095869-aa74-5b40-a8aa-0e5faf0be6ec"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "bc1e6329-c1d4-56a8-93c9-9f44e778b5ec",
+      "attributes": {
+        "drupal_internal__nid": 3,
+        "title": "Carte d'identité et passeport",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-04-10T09:00:00+01:00",
+        "changed": "2026-04-10T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/carte-identite-passeport",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les demandes de carte nationale d'identité et de passeport se font uniquement sur rendez-vous, à prendre en ligne sur le site de la ville ou par téléphone au 01 30 00 00 10.</p>\n<h2>Avant le rendez-vous</h2><p>Remplissez une pré-demande sur le site de l'ANTS et munissez-vous du numéro obtenu, d'une photo d'identité de moins de 6 mois, d'un justificatif de domicile de moins d'un an et de votre ancien titre.</p>\n<h2>Délais</h2><p>Comptez 6 à 8 semaines entre le rendez-vous et la mise à disposition du titre, davantage avant l'été. Le passeport coûte 86 euros pour un adulte. La carte d'identité est gratuite, sauf en cas de perte ou de vol (25 euros).</p>\n<p>Le retrait du titre se fait en mairie, en personne, dans un délai de 3 mois.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "passeport",
+          "carte d'identité",
+          "rendez-vous"
+        ],
+        "field_service": "Titres d'identité",
+        "field_horaires": "Sur rendez-vous uniquement, du mardi au samedi.",
+        "field_meta_description": "Prendre rendez-vous pour une carte d'identité ou un passeport à Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/bc1e6329-c1d4-56a8-93c9-9f44e778b5ec"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "b9e2b7b3-3756-5ade-bf46-2dee15ddfe15",
+      "attributes": {
+        "drupal_internal__nid": 4,
+        "title": "Restauration scolaire et tarifs de la cantine",
+        "status": true,
+        "langcode": "fr",
+        "created": "2024-08-26T09:00:00+01:00",
+        "changed": "2024-08-26T09:00:00+01:00",
+        "path": {
+          "alias": "/education/restauration-scolaire",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les 5 écoles élémentaires et maternelles de la ville disposent d'un restaurant scolaire. Les repas sont préparés par la cuisine centrale avec 40 % de produits bio ou locaux.</p>\n<h2>Tarifs 2024-2025</h2><p>Le prix du repas dépend du quotient familial : tranche A (moins de 600 euros) : 1,10 euro ; tranche B (600 à 1 200 euros) : 2,40 euros ; tranche C (1 200 à 2 000 euros) : 3,60 euros ; tranche D (plus de 2 000 euros) : 4,50 euros.</p>\n<h2>Inscription</h2><p>L'inscription se fait sur le Portail Famille avant le 15 juillet. Les menus sont publiés chaque mois sur le site.</p>\n<p>Un panier repas est possible en cas d'allergie, sur la base d'un projet d'accueil individualisé (PAI).</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "cantine",
+          "tarifs",
+          "école",
+          "quotient familial"
+        ],
+        "field_service": "Éducation",
+        "field_horaires": "",
+        "field_meta_description": "Tarifs et inscription à la cantine des écoles de Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/b9e2b7b3-3756-5ade-bf46-2dee15ddfe15"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "90fbbd49-d870-50ff-aeff-9b5806d5f072",
+      "attributes": {
+        "drupal_internal__nid": 5,
+        "title": "Inscriptions scolaires",
+        "status": true,
+        "langcode": "fr",
+        "created": "2023-02-01T09:00:00+01:00",
+        "changed": "2023-02-01T09:00:00+01:00",
+        "path": {
+          "alias": "/education/inscriptions-scolaires",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les inscriptions pour la rentrée scolaire 2023-2024 sont ouvertes du 1er février au 31 mars 2023.</p>\n<p>Pièces à fournir : livret de famille, justificatif de domicile de moins de 3 mois, carnet de santé (vaccinations à jour).</p>\n<p>Le dossier est à déposer au service Éducation, en mairie, ou par courriel à education@valmont-sur-seine.fr. Un certificat d'inscription vous sera remis, à présenter au directeur de l'école.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "école",
+          "inscription",
+          "rentrée"
+        ],
+        "field_service": "Éducation",
+        "field_horaires": "",
+        "field_meta_description": ""
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/90fbbd49-d870-50ff-aeff-9b5806d5f072"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "7c5f1dca-287d-58ed-b77f-8f11d93e3248",
+      "attributes": {
+        "drupal_internal__nid": 6,
+        "title": "Collecte des déchets et encombrants",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-01-20T09:00:00+01:00",
+        "changed": "2025-01-20T09:00:00+01:00",
+        "path": {
+          "alias": "/cadre-de-vie/dechets",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Ordures ménagères (bac gris) : collecte le lundi et le jeudi. Emballages et papiers (bac jaune) : le mercredi. Verre : points d'apport volontaire.</p>\n<h2>Encombrants</h2><p>Les encombrants sont collectés le premier mardi de chaque mois. Déposez-les sur le trottoir la veille au soir, sans gêner le passage. Maximum 2 m³ par foyer.</p>\n<h2>Déchetterie</h2><p>La déchetterie intercommunale, chemin des Prés, est gratuite pour les habitants sur présentation de la carte d'accès. Ouverte du lundi au samedi de 9h à 12h et de 14h à 18h, le dimanche de 9h à 12h.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "déchets",
+          "encombrants",
+          "déchetterie",
+          "collecte"
+        ],
+        "field_service": "Propreté",
+        "field_horaires": "Déchetterie : du lundi au samedi 9h-12h et 14h-18h, dimanche 9h-12h.",
+        "field_meta_description": "Jours de collecte, encombrants et déchetterie à Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/7c5f1dca-287d-58ed-b77f-8f11d93e3248"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "bb3ce013-c6dd-5ba5-89b4-ace6140f1b0b",
+      "attributes": {
+        "drupal_internal__nid": 7,
+        "title": "S'inscrire sur les listes électorales",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-01-12T09:00:00+01:00",
+        "changed": "2026-01-12T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/listes-electorales",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>L'inscription sur les listes électorales est possible toute l'année. Pour voter à une élection, il faut être inscrit au plus tard le 6e vendredi précédant le scrutin.</p>\n<p>Vous pouvez vous inscrire en ligne sur service-public.fr, ou en mairie avec une pièce d'identité et un justificatif de domicile de moins de 3 mois.</p>\n<p>Les jeunes recensés à 16 ans sont inscrits automatiquement à 18 ans.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "élections",
+          "vote",
+          "inscription"
+        ],
+        "field_service": "Élections",
+        "field_horaires": "",
+        "field_meta_description": "Comment s'inscrire sur les listes électorales à Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/bb3ce013-c6dd-5ba5-89b4-ace6140f1b0b"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "5f2d01d0-5785-5785-b289-f8788fdbf1b2",
+      "attributes": {
+        "drupal_internal__nid": 8,
+        "title": "Urbanisme : permis de construire et déclaration préalable",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-11-05T09:00:00+01:00",
+        "changed": "2025-11-05T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/urbanisme",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les travaux qui modifient l'aspect extérieur d'une construction nécessitent une autorisation : déclaration préalable pour une extension de moins de 20 m², un ravalement ou une clôture ; permis de construire au-delà.</p>\n<p>Depuis 2022, les demandes peuvent être déposées en ligne sur le guichet numérique des autorisations d'urbanisme. Délai d'instruction : 1 mois pour une déclaration préalable, 2 mois pour un permis de construire de maison individuelle.</p>\n<p>Le plan local d'urbanisme (PLU) est consultable en ligne et en mairie.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "urbanisme",
+          "permis de construire",
+          "travaux"
+        ],
+        "field_service": "Urbanisme",
+        "field_horaires": "Accueil urbanisme : mardi et jeudi 9h-12h, sur rendez-vous.",
+        "field_meta_description": "Déposer une demande d'autorisation d'urbanisme à Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/5f2d01d0-5785-5785-b289-f8788fdbf1b2"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "ad0b22fb-de10-53b1-bf12-75745693c478",
+      "attributes": {
+        "drupal_internal__nid": 9,
+        "title": "CCAS : aides sociales",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-06-18T09:00:00+01:00",
+        "changed": "2026-06-18T09:00:00+01:00",
+        "path": {
+          "alias": "/solidarite/ccas",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le centre communal d'action sociale (CCAS) accompagne les habitants en difficulté : aide alimentaire, aide au paiement des factures d'énergie, domiciliation, constitution de dossiers RSA et APA.</p>\n<p>Pour les seniors : portage de repas à domicile, téléassistance, colis de fin d'année pour les plus de 70 ans (inscription avant le 31 octobre).</p>\n<p>Les rendez-vous se prennent par téléphone au 01 30 00 00 30.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "social",
+          "aides",
+          "seniors",
+          "CCAS"
+        ],
+        "field_service": "CCAS",
+        "field_horaires": "Lundi, mercredi et vendredi : 9h-12h et 14h-17h.",
+        "field_meta_description": "Les aides du centre communal d'action sociale de Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/ad0b22fb-de10-53b1-bf12-75745693c478"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "e73f2cc3-2730-53f5-b0d7-db39ded748ec",
+      "attributes": {
+        "drupal_internal__nid": 10,
+        "title": "Médiathèque Simone-Veil",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-02-03T09:00:00+01:00",
+        "changed": "2026-02-03T09:00:00+01:00",
+        "path": {
+          "alias": "/culture/mediatheque",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La médiathèque propose 45 000 documents, des liseuses en prêt et un espace numérique avec accompagnement aux démarches en ligne.</p>\n<p>L'inscription est gratuite pour les habitants. Vous pouvez emprunter 10 documents pour 4 semaines.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "médiathèque",
+          "culture",
+          "horaires"
+        ],
+        "field_service": "Culture",
+        "field_horaires": "Mardi et vendredi 14h-19h, mercredi et samedi 10h-18h.",
+        "field_meta_description": "Horaires et inscription à la médiathèque Simone-Veil."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/e73f2cc3-2730-53f5-b0d7-db39ded748ec"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "288bee83-a471-5aca-8e30-8e1853d88030",
+      "attributes": {
+        "drupal_internal__nid": 11,
+        "title": "Piscine municipale des Tilleuls",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-05-22T09:00:00+01:00",
+        "changed": "2026-05-22T09:00:00+01:00",
+        "path": {
+          "alias": "/sport/piscine",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Bassin de 25 mètres et bassin d'apprentissage. Entrée adulte : 4 euros ; enfant et étudiant : 2,50 euros ; carte de 10 entrées : 35 euros.</p>\n<p>Des cours de natation pour enfants ont lieu le mercredi après-midi, sur inscription auprès de l'accueil.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "piscine",
+          "sport",
+          "horaires",
+          "tarifs"
+        ],
+        "field_service": "Sport",
+        "field_horaires": "Lundi, mardi, jeudi, vendredi 12h-14h et 17h-20h ; mercredi 10h-19h ; samedi et dimanche 9h-13h.",
+        "field_meta_description": "Horaires et tarifs de la piscine des Tilleuls."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/288bee83-a471-5aca-8e30-8e1853d88030"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "a8cb9158-6b5c-5092-b8e3-245121dfc24a",
+      "attributes": {
+        "drupal_internal__nid": 12,
+        "title": "Signaler un problème sur la voie publique",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-03-08T09:00:00+01:00",
+        "changed": "2026-03-08T09:00:00+01:00",
+        "path": {
+          "alias": "/cadre-de-vie/signaler-probleme",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Nid-de-poule, éclairage public en panne, dépôt sauvage, tag : signalez-le en ligne via le formulaire de demande, ou par téléphone aux services techniques au 01 30 00 00 40.</p>\n<p>Chaque signalement reçoit un numéro de suivi. Les interventions urgentes (danger pour la sécurité) sont traitées sous 24 heures, les autres sous 15 jours.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "voirie",
+          "signalement",
+          "éclairage"
+        ],
+        "field_service": "Services techniques",
+        "field_horaires": "",
+        "field_meta_description": "Signaler un nid-de-poule, un éclairage en panne ou un dépôt sauvage."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/a8cb9158-6b5c-5092-b8e3-245121dfc24a"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "af061981-9975-508d-87da-94f9a723a74a",
+      "attributes": {
+        "drupal_internal__nid": 13,
+        "title": "Location de salles municipales",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-09-15T09:00:00+01:00",
+        "changed": "2025-09-15T09:00:00+01:00",
+        "path": {
+          "alias": "/vie-associative/location-salles",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La ville loue trois salles : salle des fêtes (200 personnes), salle Molière (80 personnes) et salle des Lilas (30 personnes).</p>\n<p>Tarifs pour un week-end, habitants : salle des fêtes 650 euros, salle Molière 300 euros, salle des Lilas 120 euros. Une caution de 1 000 euros est demandée. Les associations de la ville bénéficient de la gratuité deux fois par an.</p>\n<p>La demande doit être faite au moins 2 mois à l'avance.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "salles",
+          "location",
+          "associations",
+          "fêtes"
+        ],
+        "field_service": "Vie associative",
+        "field_horaires": "",
+        "field_meta_description": "Louer une salle municipale pour un événement familial ou associatif."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/af061981-9975-508d-87da-94f9a723a74a"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "66b79c0a-73f7-5104-b4ef-7bd39952210b",
+      "attributes": {
+        "drupal_internal__nid": 14,
+        "title": "Crèches et modes de garde",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-01-30T09:00:00+01:00",
+        "changed": "2026-01-30T09:00:00+01:00",
+        "path": {
+          "alias": "/petite-enfance/creches",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La ville gère deux crèches collectives (60 places) et un relais petite enfance qui informe sur les assistantes maternelles agréées.</p>\n<p>Les demandes de place sont examinées en commission d'attribution en mars et en octobre. Le dossier est à déposer à partir du 6e mois de grossesse.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "crèche",
+          "petite enfance",
+          "garde"
+        ],
+        "field_service": "Petite enfance",
+        "field_horaires": "",
+        "field_meta_description": "Les crèches municipales et le relais petite enfance."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/66b79c0a-73f7-5104-b4ef-7bd39952210b"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "966aa73f-a455-5122-979c-3471059451c4",
+      "attributes": {
+        "drupal_internal__nid": 15,
+        "title": "Recensement citoyen à 16 ans",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-06-02T09:00:00+01:00",
+        "changed": "2025-06-02T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/recensement-citoyen",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Tout jeune Français doit se faire recenser entre le jour de ses 16 ans et la fin du 3e mois suivant. La démarche se fait en ligne ou en mairie avec une pièce d'identité et le livret de famille.</p>\n<p>L'attestation de recensement est demandée pour s'inscrire au permis de conduire et aux examens (baccalauréat).</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "recensement",
+          "jeunes",
+          "JDC"
+        ],
+        "field_service": "Élections",
+        "field_horaires": "",
+        "field_meta_description": ""
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/966aa73f-a455-5122-979c-3471059451c4"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "2796fc76-60e2-5df5-b06a-448c67752e4e",
+      "attributes": {
+        "drupal_internal__nid": 16,
+        "title": "Se marier à Valmont-sur-Seine",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-02-20T09:00:00+01:00",
+        "changed": "2026-02-20T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/mariage",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le mariage peut être célébré à Valmont-sur-Seine si l'un des futurs époux ou l'un de leurs parents y a son domicile ou sa résidence.</p>\n<h2>Le dossier</h2><p>Retirez le dossier en mairie ou téléchargez-le sur le site. Il doit être déposé complet au moins 2 mois avant la date souhaitée, en présence des deux futurs époux. Pièces : pièces d'identité, justificatifs de domicile, copies intégrales d'actes de naissance de moins de 3 mois, informations sur les témoins (2 à 4).</p>\n<h2>Les cérémonies</h2><p>Les mariages sont célébrés le vendredi après-midi et le samedi, dans la salle des mariages de l'hôtel de ville (60 places).</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "mariage",
+          "état civil",
+          "cérémonie"
+        ],
+        "field_service": "État civil",
+        "field_horaires": "",
+        "field_meta_description": "Constituer un dossier de mariage et réserver une date de cérémonie en mairie."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/2796fc76-60e2-5df5-b06a-448c67752e4e"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "83a84956-5a4e-57a7-bdc0-f5ebde976767",
+      "attributes": {
+        "drupal_internal__nid": 17,
+        "title": "Conclure un PACS",
+        "status": true,
+        "langcode": "fr",
+        "created": "2022-05-03T09:00:00+01:00",
+        "changed": "2022-05-03T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/pacs",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Depuis le 1er novembre 2017, le pacte civil de solidarité (PACS) s'enregistre en mairie et non plus au tribunal.</p>\n<p>Les partenaires prennent rendez-vous avec le service état civil, puis se présentent ensemble avec la convention de PACS signée, la déclaration conjointe (formulaire cerfa n° 15725), leurs pièces d'identité et leurs actes de naissance de moins de 3 mois.</p>\n<p>Pour toute question, le service est joignable en 2022 au 01 30 00 00 11.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "PACS",
+          "état civil"
+        ],
+        "field_service": "État civil",
+        "field_horaires": "",
+        "field_meta_description": ""
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/83a84956-5a4e-57a7-bdc0-f5ebde976767"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "3990acb6-e2ba-5f3a-9ecc-48a56d079d70",
+      "attributes": {
+        "drupal_internal__nid": 18,
+        "title": "Cimetière communal et concessions",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-10-02T09:00:00+01:00",
+        "changed": "2025-10-02T09:00:00+01:00",
+        "path": {
+          "alias": "/demarches/cimetiere",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le cimetière communal se trouve route de Montigny. Il dispose d'un columbarium et d'un jardin du souvenir.</p>\n<h2>Concessions</h2><p>Tarifs : concession de 15 ans 250 euros, de 30 ans 520 euros, de 50 ans 900 euros. Case de columbarium pour 15 ans : 400 euros.</p>\n<p>Le renouvellement d'une concession arrivée à échéance peut être demandé dans les 2 ans qui suivent.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "cimetière",
+          "concessions",
+          "funéraire"
+        ],
+        "field_service": "Cimetière",
+        "field_horaires": "Du 1er avril au 31 octobre : 8h-19h. Du 1er novembre au 31 mars : 8h30-17h30.",
+        "field_meta_description": "Horaires du cimetière et tarifs des concessions funéraires."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/3990acb6-e2ba-5f3a-9ecc-48a56d079d70"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "5f1dca32-7621-5e38-8afe-019509fe23c4",
+      "attributes": {
+        "drupal_internal__nid": 19,
+        "title": "Stationnement : la carte résident",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-04-11T09:00:00+01:00",
+        "changed": "2025-04-11T09:00:00+01:00",
+        "path": {
+          "alias": "/cadre-de-vie/stationnement-residents",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le stationnement est payant en centre-ville du lundi au samedi de 9h à 19h. Les habitants des zones payantes peuvent obtenir une carte résident.</p>\n<h2>Tarifs</h2><p>Carte résident : 15 euros par mois, ou 150 euros par an. Elle permet de stationner sans limite de durée dans la zone de son domicile.</p>\n<p>La demande se fait en ligne avec la carte grise du véhicule et un justificatif de domicile de moins de 3 mois. Une seule carte par foyer.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "stationnement",
+          "carte résident",
+          "tarifs"
+        ],
+        "field_service": "Stationnement",
+        "field_horaires": "",
+        "field_meta_description": "Obtenir une carte de stationnement résident en centre-ville."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/5f1dca32-7621-5e38-8afe-019509fe23c4"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "547542a0-dd45-57ea-9c07-c8e25cf735da",
+      "attributes": {
+        "drupal_internal__nid": 20,
+        "title": "Le conseil municipal",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-09-30T09:00:00+01:00",
+        "changed": "2026-09-30T09:00:00+01:00",
+        "path": {
+          "alias": "/vie-municipale/conseil-municipal",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le conseil municipal compte 33 élus. Il se réunit au moins une fois par trimestre, en séance publique, dans la salle du conseil de l'hôtel de ville.</p>\n<p>Les séances sont retransmises en direct sur le site de la ville. Les délibérations et les comptes rendus sont publiés en ligne dans un délai d'une semaine.</p>\n<p>Prochaines séances : 17 décembre 2026 (vote du budget 2027), 11 mars 2027.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "conseil municipal",
+          "élus",
+          "délibérations"
+        ],
+        "field_service": "Vie municipale",
+        "field_horaires": "",
+        "field_meta_description": "Composition, séances et délibérations du conseil municipal."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/547542a0-dd45-57ea-9c07-c8e25cf735da"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "adbce3f7-fc36-5851-930d-de063fccb00a",
+      "attributes": {
+        "drupal_internal__nid": 21,
+        "title": "Police municipale et objets trouvés",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-04-22T09:00:00+01:00",
+        "changed": "2026-04-22T09:00:00+01:00",
+        "path": {
+          "alias": "/securite/police-municipale",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La police municipale veille à la tranquillité publique, au respect du stationnement et à la sécurité aux abords des écoles. Téléphone : 01 30 00 00 17. En cas d'urgence, composez le 17.</p>\n<h2>Objets trouvés</h2><p>Les objets trouvés sur la voie publique sont conservés un an au poste de police municipale, 4 rue des Écoles. Présentez une pièce d'identité pour récupérer un objet.</p>\n<h2>Opération tranquillité vacances</h2><p>Pendant vos absences, la police municipale peut surveiller votre domicile. Inscription en ligne au moins 3 jours avant le départ.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "police municipale",
+          "objets trouvés",
+          "sécurité"
+        ],
+        "field_service": "Police municipale",
+        "field_horaires": "Du lundi au samedi de 8h à 20h. Accueil du public : du lundi au vendredi de 9h à 12h et de 14h à 17h.",
+        "field_meta_description": "Contacter la police municipale, déclarer ou récupérer un objet trouvé."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/adbce3f7-fc36-5851-930d-de063fccb00a"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "d9201029-5bc0-5c99-9046-f61f739c9f14",
+      "attributes": {
+        "drupal_internal__nid": 22,
+        "title": "Accueil de loisirs : mercredis et vacances",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-09-01T09:00:00+01:00",
+        "changed": "2025-09-01T09:00:00+01:00",
+        "path": {
+          "alias": "/enfance/accueil-de-loisirs",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Deux accueils de loisirs reçoivent les enfants de 3 à 11 ans le mercredi et pendant les vacances scolaires : Les Lucioles (maternelle) et Le Grand Chêne (élémentaire).</p>\n<h2>Inscriptions</h2><p>Les inscriptions se font sur le Portail Famille. Pour les vacances d'hiver, elles sont ouvertes jusqu'au 15 janvier. Pour les vacances de printemps, jusqu'au 15 mars.</p>\n<h2>Tarifs</h2><p>Le prix de la journée dépend du quotient familial, de 3 euros à 18 euros, repas et goûter compris.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "loisirs",
+          "vacances",
+          "enfants",
+          "inscription"
+        ],
+        "field_service": "Enfance",
+        "field_horaires": "Mercredis et vacances scolaires : 7h30-18h30.",
+        "field_meta_description": "Inscrire son enfant à l'accueil de loisirs le mercredi et pendant les vacances."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/d9201029-5bc0-5c99-9046-f61f739c9f14"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "fd1ae398-9005-5521-b9c1-2cebf5da15a7",
+      "attributes": {
+        "drupal_internal__nid": 23,
+        "title": "Conservatoire de musique et de danse",
+        "status": true,
+        "langcode": "fr",
+        "created": "2025-06-15T09:00:00+01:00",
+        "changed": "2025-06-15T09:00:00+01:00",
+        "path": {
+          "alias": "/culture/conservatoire",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le conservatoire accueille 450 élèves à partir de 5 ans : éveil musical, 18 instruments, chorales, danse classique et contemporaine.</p>\n<h2>Tarifs</h2><p>Pour les habitants : 180 euros par an pour un cursus complet (formation musicale et instrument), 120 euros pour la danse. Réduction de 20 % à partir du deuxième enfant inscrit.</p>\n<p>Les inscriptions des nouveaux élèves ont lieu en juin, dans la limite des places disponibles.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "conservatoire",
+          "musique",
+          "danse",
+          "tarifs"
+        ],
+        "field_service": "Culture",
+        "field_horaires": "Du lundi au vendredi de 14h à 21h, le samedi de 9h à 17h.",
+        "field_meta_description": "Cours de musique et de danse au conservatoire municipal."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/fd1ae398-9005-5521-b9c1-2cebf5da15a7"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "88072370-700a-5e00-87b7-9d2d237d0c95",
+      "attributes": {
+        "drupal_internal__nid": 24,
+        "title": "Demande de logement social",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-05-05T09:00:00+01:00",
+        "changed": "2026-05-05T09:00:00+01:00",
+        "path": {
+          "alias": "/solidarite/logement-social",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La demande de logement social se fait en ligne sur le portail national de la demande de logement social, ou au service Logement de la mairie. Un numéro unique d'enregistrement vous est attribué.</p>\n<p>La demande est valable un an et doit être renouvelée chaque année, à la date anniversaire. Sans renouvellement, elle est radiée.</p>\n<p>Le service Logement vous aide à constituer votre dossier lors de ses permanences.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "logement",
+          "social",
+          "HLM"
+        ],
+        "field_service": "Logement",
+        "field_horaires": "Permanence logement : mardi et jeudi de 9h à 12h, sur rendez-vous.",
+        "field_meta_description": "Déposer ou renouveler une demande de logement social."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/88072370-700a-5e00-87b7-9d2d237d0c95"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "e8243689-659c-5e10-98d3-ce5d9cbebb1c",
+      "attributes": {
+        "drupal_internal__nid": 25,
+        "title": "Subventions aux associations",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-10-01T09:00:00+01:00",
+        "changed": "2026-10-01T09:00:00+01:00",
+        "path": {
+          "alias": "/vie-associative/subventions",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La ville soutient les 140 associations valmontaises par des subventions, le prêt de salles et de matériel.</p>\n<p>Les demandes de subvention pour l'année 2027 sont à déposer en ligne avant le 31 janvier 2027, avec le bilan de l'année écoulée, le budget prévisionnel et les statuts à jour.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "associations",
+          "subventions"
+        ],
+        "field_service": "Vie associative",
+        "field_horaires": "",
+        "field_meta_description": "Demander une subvention municipale pour son association."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/e8243689-659c-5e10-98d3-ce5d9cbebb1c"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "2afab94c-3922-5157-a532-634d84c492b6",
+      "attributes": {
+        "drupal_internal__nid": 26,
+        "title": "Jardins familiaux",
+        "status": true,
+        "langcode": "fr",
+        "created": "2024-03-18T09:00:00+01:00",
+        "changed": "2024-03-18T09:00:00+01:00",
+        "path": {
+          "alias": "/cadre-de-vie/jardins-familiaux",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La ville met à disposition 48 parcelles de jardins familiaux de 100 m², rue des Vergers. Chaque parcelle dispose d'un abri et d'un accès à l'eau.</p>\n<p>Loyer annuel : 60 euros. La liste d'attente compte environ 2 ans. Inscription auprès du service Espaces verts.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "jardins",
+          "espaces verts",
+          "nature"
+        ],
+        "field_service": "Espaces verts",
+        "field_horaires": "",
+        "field_meta_description": ""
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/2afab94c-3922-5157-a532-634d84c492b6"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "85f4b614-c882-503f-8d2f-9d636a3d2264",
+      "attributes": {
+        "drupal_internal__nid": 27,
+        "title": "Travailler pour la ville",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-11-15T09:00:00+01:00",
+        "changed": "2026-11-15T09:00:00+01:00",
+        "path": {
+          "alias": "/emploi/offres",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La ville emploie 420 agents dans 60 métiers. Les offres d'emploi sont publiées sur le site et sur la plateforme Place de l'emploi public.</p>\n<p>Jobs d'été : les candidatures pour l'été 2027 sont ouvertes jusqu'au 28 février 2027, à partir de 18 ans. Stages : candidature spontanée auprès du service Ressources humaines.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "emploi",
+          "recrutement",
+          "stages"
+        ],
+        "field_service": "Ressources humaines",
+        "field_horaires": "",
+        "field_meta_description": "Offres d'emploi, stages et jobs d'été à la mairie de Valmont-sur-Seine."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/85f4b614-c882-503f-8d2f-9d636a3d2264"
+        }
+      }
+    },
+    {
+      "type": "node--page",
+      "id": "64233f3b-f9d8-5915-b4e6-b21ad268f53d",
+      "attributes": {
+        "drupal_internal__nid": 28,
+        "title": "Navette seniors",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-03-25T09:00:00+01:00",
+        "changed": "2026-03-25T09:00:00+01:00",
+        "path": {
+          "alias": "/seniors/navette",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Une navette gratuite conduit les habitants de plus de 65 ans au marché, au centre commercial et aux équipements municipaux, le mardi et le vendredi matin.</p>\n<p>Réservation obligatoire la veille avant 16h auprès du CCAS, au 01 30 00 00 30.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "seniors",
+          "transport",
+          "CCAS"
+        ],
+        "field_service": "CCAS",
+        "field_horaires": "Mardi et vendredi matin, de 9h à 12h.",
+        "field_meta_description": "Une navette gratuite pour les plus de 65 ans."
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page/64233f3b-f9d8-5915-b4e6-b21ad268f53d"
+        }
+      }
+    }
+  ],
+  "links": {
+    "self": {
+      "href": "https://www.valmont-sur-seine.fr/jsonapi/node/page"
+    }
+  }
+}

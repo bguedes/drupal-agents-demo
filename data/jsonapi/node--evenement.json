@@ -1,0 +1,226 @@
+{
+  "jsonapi": {
+    "version": "1.0"
+  },
+  "data": [
+    {
+      "type": "node--evenement",
+      "id": "17ffbcd7-fc17-5b2e-8e94-9b3d99d445cb",
+      "attributes": {
+        "drupal_internal__nid": 301,
+        "title": "Concert de Noël des élèves du conservatoire",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-11-30T09:00:00+01:00",
+        "changed": "2026-11-30T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/concert-noel-conservatoire",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les élèves et les professeurs du conservatoire municipal donnent leur concert de Noël le dimanche 20 décembre 2026 à 17h, en l'église Saint-Martin.</p>\n<p>Au programme : chants de Noël du monde entier, ensemble de cordes et chorale des enfants.</p>\n<p>Entrée libre dans la limite des places disponibles. Durée : environ 1h15.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "concert",
+          "conservatoire",
+          "noël"
+        ],
+        "field_meta_description": "Concert de Noël des élèves du conservatoire, dimanche 20 décembre 2026 à 17h, église Saint-Martin.",
+        "field_date_debut": "2026-12-20",
+        "field_date_fin": null,
+        "field_lieu": "Église Saint-Martin",
+        "field_categorie": "Concert"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/17ffbcd7-fc17-5b2e-8e94-9b3d99d445cb"
+        }
+      }
+    },
+    {
+      "type": "node--evenement",
+      "id": "a5aeff8a-bd8c-5a77-be13-d42b546574d0",
+      "attributes": {
+        "drupal_internal__nid": 302,
+        "title": "Cérémonie des vœux du maire à la population",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-12-01T09:00:00+01:00",
+        "changed": "2026-12-01T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/voeux-du-maire-2027",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le maire et le conseil municipal présentent leurs vœux aux habitants le samedi 9 janvier 2027 à 18h30, à la salle des fêtes.</p>\n<p>La cérémonie est ouverte à tous, sans inscription. Elle sera suivie d'un moment convivial.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "conseil municipal",
+          "vœux"
+        ],
+        "field_meta_description": "Vœux du maire aux habitants le samedi 9 janvier 2027 à 18h30, salle des fêtes.",
+        "field_date_debut": "2027-01-09",
+        "field_date_fin": null,
+        "field_lieu": "Salle des fêtes",
+        "field_categorie": "Vie municipale"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/a5aeff8a-bd8c-5a77-be13-d42b546574d0"
+        }
+      }
+    },
+    {
+      "type": "node--evenement",
+      "id": "e840a516-37e0-5675-9d77-32c4f984e31d",
+      "attributes": {
+        "drupal_internal__nid": 303,
+        "title": "Nuit de la lecture : contes, jeux et lectures à voix haute",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-12-08T09:00:00+01:00",
+        "changed": "2026-12-08T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/nuit-de-la-lecture-2027",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>La médiathèque Simone-Veil reste ouverte de 16h à 22h le dimanche 17 janvier 2027 pour la Nuit de la lecture.</p>\n<p>Heure du conte pour les 3-6 ans à 16h30, jeux de société en famille, lectures à voix haute par les bibliothécaires et scène ouverte à 20h.</p>\n<p>Gratuit, sans réservation, sauf pour l'heure du conte (inscription à l'accueil de la médiathèque).</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "médiathèque",
+          "culture",
+          "lecture"
+        ],
+        "field_meta_description": "",
+        "field_date_debut": "2027-01-17",
+        "field_date_fin": null,
+        "field_lieu": "Médiathèque Simone-Veil",
+        "field_categorie": "Lecture"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/e840a516-37e0-5675-9d77-32c4f984e31d"
+        }
+      }
+    },
+    {
+      "type": "node--evenement",
+      "id": "83bc7010-015b-52ca-8dcf-0b102c5d2a5e",
+      "attributes": {
+        "drupal_internal__nid": 304,
+        "title": "Séance publique du conseil municipal",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-12-18T09:00:00+01:00",
+        "changed": "2026-12-18T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/conseil-municipal-11-mars-2027",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le conseil municipal se réunit le jeudi 11 mars 2027 à 19h, en salle du conseil de l'hôtel de ville.</p>\n<p>À l'ordre du jour : attribution des subventions aux associations, résultats du budget participatif, point d'étape sur les travaux de l'école Jules-Ferry.</p>\n<p>La séance est publique. Elle est aussi retransmise en direct sur le site de la ville.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "conseil municipal",
+          "associations"
+        ],
+        "field_meta_description": "Conseil municipal du jeudi 11 mars 2027 à 19h : subventions aux associations et budget participatif.",
+        "field_date_debut": "2027-03-11",
+        "field_date_fin": null,
+        "field_lieu": "Hôtel de ville, salle du conseil",
+        "field_categorie": "Démocratie locale"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/83bc7010-015b-52ca-8dcf-0b102c5d2a5e"
+        }
+      }
+    },
+    {
+      "type": "node--evenement",
+      "id": "05511da3-6f16-5fe9-a49f-27918276c732",
+      "attributes": {
+        "drupal_internal__nid": 305,
+        "title": "Exposition photo « La Seine au fil des saisons »",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-12-10T09:00:00+01:00",
+        "changed": "2026-12-10T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/exposition-la-seine-au-fil-des-saisons",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Le club photo de Valmont expose 40 tirages consacrés aux bords de Seine, du 1er au 28 février 2027, dans le hall de l'hôtel de ville.</p>\n<p>Visible aux horaires d'ouverture de la mairie. Entrée libre.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "exposition",
+          "culture",
+          "photo"
+        ],
+        "field_meta_description": "Exposition des photographes amateurs du club photo de Valmont, du 1er au 28 février 2027.",
+        "field_date_debut": "2027-02-01",
+        "field_date_fin": "2027-02-28",
+        "field_lieu": "Hall de l'hôtel de ville",
+        "field_categorie": "Exposition"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/05511da3-6f16-5fe9-a49f-27918276c732"
+        }
+      }
+    },
+    {
+      "type": "node--evenement",
+      "id": "1a4dc559-ab40-594d-aab6-7fa76e3e41f8",
+      "attributes": {
+        "drupal_internal__nid": 306,
+        "title": "Téléthon 2026 : défis sportifs et animations",
+        "status": true,
+        "langcode": "fr",
+        "created": "2026-11-15T09:00:00+01:00",
+        "changed": "2026-11-15T09:00:00+01:00",
+        "path": {
+          "alias": "/agenda/telethon-2026",
+          "langcode": "fr"
+        },
+        "body": {
+          "value": "<p>Les associations de la ville se mobilisent pour le Téléthon les samedi 5 et dimanche 6 décembre 2026 au gymnase des Tilleuls : relais de natation, tournoi de basket, vente de crêpes.</p>\n<p>Tous les bénéfices sont reversés à l'AFM-Téléthon.</p>",
+          "format": "basic_html",
+          "summary": ""
+        },
+        "field_tags": [
+          "solidarité",
+          "sport",
+          "associations"
+        ],
+        "field_meta_description": "Téléthon les 5 et 6 décembre 2026 au gymnase des Tilleuls.",
+        "field_date_debut": "2026-12-05",
+        "field_date_fin": "2026-12-06",
+        "field_lieu": "Gymnase des Tilleuls",
+        "field_categorie": "Solidarité"
+      },
+      "links": {
+        "self": {
+          "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement/1a4dc559-ab40-594d-aab6-7fa76e3e41f8"
+        }
+      }
+    }
+  ],
+  "links": {
+    "self": {
+      "href": "https://www.valmont-sur-seine.fr/jsonapi/node/evenement"
+    }
+  }
+}
