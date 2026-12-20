@@ -346,13 +346,70 @@ def compare_sources(topic: str) -> str:
     by_node: dict[int, list[dict]] = {}
     for h in hits:
         by_node.setdefault(h["nid"], []).append(h)
-    groups = sorted(by_node.values(), key=lambda hs: hs[0]["changed"], reverse=True)
-    out = []
+    groups = sorted(_on_topic(topic, list(by_node.values())), key=lambda hs: hs[0]["changed"], reverse=True)
+    if not groups:
+        return "Aucun contenu trouvé."
+    out = [_chronology(topic, groups, len(by_node) - len(groups))]
     for hs in groups:
         h = hs[0]
         out.append(f"### {h['title']} ({index.TYPE_LABELS[h['bundle']]}, modifié le {h['changed']}, {h['url']})\n"
                    + "\n".join(x["text"].split("\n", 1)[-1] for x in hs))
-    return "\n\n".join(out) or "Aucun contenu trouvé."
+    return "\n\n".join(out)
+
+
+# Mots d'un sujet qui ne disent pas de quoi il s'agit : « tarifs de la cantine » se reconnaît à « cantine »
+GENERIC_TOPIC_WORDS = {
+    "tarif", "tarifs", "prix", "cout", "couts", "montant", "montants", "horaire", "horaires", "delai", "delais",
+    "date", "dates", "coherence", "information", "informations", "site", "page", "pages", "contenu", "contenus",
+    "ville", "valmont", "seine", "nouveau", "nouveaux", "nouvelle", "nouvelles", "entre", "avec", "pour", "dans",
+    "sont", "tous", "toutes"}
+# Écart de score sémantique (bge-m3) en deçà duquel un contenu traite du même sujet que le meilleur résultat :
+# mesuré sur la démo, les contenus du sujet sont à 0,70-0,78, les contenus voisins mais hors sujet à 0,53-0,60
+SAME_TOPIC_MARGIN = 0.08
+
+
+def _topic_words(topic: str) -> list[str]:
+    """Mots qui caractérisent le sujet, sans accents ni marque du pluriel (« médiathèques » -> « mediatheque »)."""
+    words = re.findall(r"[a-z0-9]+", _norm(topic))
+    return [w.rstrip("sx") if len(w) > 4 else w for w in words if len(w) >= 4 and w not in GENERIC_TOPIC_WORDS]
+
+
+def _on_topic(topic: str, groups: list[list[dict]]) -> list[list[dict]]:
+    """Contenus qui traitent vraiment du sujet, parmi les résultats de la recherche (un groupe d'extraits par
+    contenu). Un contenu est gardé s'il cite tous les mots caractéristiques du sujet (titre ou extraits), ou si son score
+    sémantique est proche du meilleur : une page « Restauration scolaire » reste dans le sujet « cantine » même
+    sans le mot. Le reste (piscine ou carte résident pour « tarifs de la cantine ») est écarté : le modèle
+    mélangeait ces contenus voisins avec ceux à comparer."""
+    if not groups:
+        return []
+    words = _topic_words(topic)
+    best = max(h["score"] for hs in groups for h in hs)
+    kept = []
+    for hs in groups:
+        text = _norm(" ".join([hs[0]["title"], *(h["text"] for h in hs)]))
+        if (words and all(w in text for w in words)) or max(h["score"] for h in hs) >= best - SAME_TOPIC_MARGIN:
+            kept.append(hs)
+    return kept
+
+
+def _chronology(topic: str, groups: list[list[dict]], dropped: int) -> str:
+    """Constat calculé par le code, en tête du résultat : combien de contenus traitent du sujet, dans l'ordre
+    chronologique. Le modèle n'a plus à comparer les dates (Qwen désignait la page de 2024 comme la plus récente).
+    Le constat ne désigne pas de contenu de référence : le plus récent peut parler d'autre chose (un concert du
+    conservatoire, pour le sujet « tarifs du conservatoire »)."""
+    def label(hs):
+        h = hs[0]
+        return f"« {h['title']} » ({index.TYPE_LABELS[h['bundle']]}, modifié le {h['changed']})"
+    lines = [f"Constat (calculé) : {len(groups)} contenu(s) traitent de « {topic} »."]
+    if len(groups) == 1:
+        lines.append(f"- Seul contenu : {label(groups[0])}. Pas de comparaison possible entre contenus.")
+    else:
+        lines.append("Du plus récent au plus ancien (en cas de désaccord, une information plus récente annonce "
+                     "souvent un changement que les contenus plus anciens n'ont pas repris) :")
+        lines += [f"{i}. {label(hs)}" for i, hs in enumerate(groups, 1)]
+    if dropped:
+        lines.append(f"- {dropped} contenu(s) hors sujet écarté(s) des résultats de la recherche.")
+    return "\n".join(lines)
 
 
 @tool(args_schema=S.AuditPageArgs)
