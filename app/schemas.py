@@ -85,7 +85,7 @@ class GuardrailEvent(BaseModel):
     """Garde-fou du harness déclenché. `details` : explication, ou liste des liens ou filtres retirés, ou des actualités ajoutées."""
     node: str
     name: Literal["recherche_de_repli", "liens_retires", "routage_de_secours", "email_non_fourni", "filtre_non_demande",
-                  "actualite_plus_recente"]
+                  "actualite_plus_recente", "appel_outil_repare"]
     details: str | list[str]
 
 

@@ -4,6 +4,8 @@ Constaté avec Qwen2.5 14B : sur « Vérifie la cohérence des tarifs de la cant
 aussi la carte résident, la piscine, l'accueil de loisirs et le conservatoire ; le modèle a conclu que les tarifs
 étaient cohérents et désigné la page de 2024 comme la plus récente.
 """
+from datetime import date
+
 from app import tools
 
 
@@ -78,3 +80,40 @@ def test_compare_sources_with_observed_search_results(monkeypatch):
     assert "2 contenu(s) traitent" in constat and "4 contenu(s) hors sujet" in constat
     for neighbour in ("Piscine", "carte résident", "Conservatoire", "Accueil de loisirs"):
         assert neighbour not in result
+
+
+def test_double_subject_is_split():
+    assert tools._split_subjects("tarifs du conservatoire et de la carte résident") == [
+        "tarifs du conservatoire", "tarifs de la carte résident"]
+    assert tools._split_subjects("conservatoire et carte résident") == ["conservatoire", "carte résident"]
+    assert tools._split_subjects("horaires et tarifs de la piscine") == ["horaires et tarifs de la piscine"]
+    assert tools._split_subjects("tarifs de la cantine") == ["tarifs de la cantine"]
+
+
+def test_double_subject_is_compared_separately(monkeypatch):
+    searched = []
+    monkeypatch.setattr(tools.index, "search", lambda topic, k=8: searched.append(topic) or BGE_M3_HITS)
+    result = tools.compare_sources.invoke({"topic": "tarifs du conservatoire et de la carte résident"})
+    assert searched == ["tarifs du conservatoire", "tarifs de la carte résident"]
+    assert result.startswith("Sujets distincts, comparés séparément")
+    assert "## Sujet 1 : tarifs du conservatoire" in result and "## Sujet 2 : tarifs de la carte résident" in result
+
+
+RESIDENT = [  # un groupe d'extraits par contenu
+    [_hit(20, "Stationnement : nouveau tarif de la carte résident au 1er janvier 2027",
+         "Le tarif passe à 20 euros par mois, à compter du 1er janvier 2027.", 0.78, "2026-11-05", "article")],
+    [_hit(21, "Stationnement : la carte résident", "Carte résident : 15 euros par mois.", 0.76, "2025-04-11")],
+]
+
+
+def test_upcoming_change_is_flagged(monkeypatch):
+    monkeypatch.setattr(tools.config, "TODAY", date(2026, 12, 20))
+    text = tools._chronology("tarif de la carte résident", RESIDENT, dropped=0)
+    assert "date d'effet annoncée : 1er janvier 2027, dans 12 jours, PAS ENCORE EN VIGUEUR" in text
+    assert "sans remplacer l'information actuelle" in text
+
+
+def test_change_already_in_force_is_not_flagged(monkeypatch):
+    monkeypatch.setattr(tools.config, "TODAY", date(2027, 2, 1))
+    text = tools._chronology("tarif de la carte résident", RESIDENT, dropped=0)
+    assert "date d'effet : 1er janvier 2027, en vigueur" in text and "PAS ENCORE" not in text

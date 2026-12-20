@@ -444,7 +444,8 @@
               "routage_de_secours",
               "email_non_fourni",
               "filtre_non_demande",
-              "actualite_plus_recente"
+              "actualite_plus_recente",
+              "appel_outil_repare"
             ],
             "title": "Name",
             "type": "string"

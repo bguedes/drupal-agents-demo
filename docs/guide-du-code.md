@@ -386,6 +386,7 @@ visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et ni
 | `liens_retires` | tous | Invente une URL | Le lien est retiré, son libellé reste |
 | `email_non_fourni` | Démarches | Invente ou complète une adresse e-mail | Appel refusé, l'adresse est redemandée |
 | `filtre_non_demande` | Info, Démarches, Éditorial | Ajoute à `search_site` un filtre que l'usager n'a pas demandé, ou choisit lui-même le seuil d'ancienneté de `list_stale_content` (6 mois au lieu de la politique du site) | Le filtre ou le seuil est retiré avant l'appel ; l'outil applique `STALE_MONTHS` (12 mois) et l'annonce |
+| `appel_outil_repare` | tous | Écrit l'appel d'outil dans le texte de sa réponse (marqueur `<tool_call>` abîmé par la quantification), que le serveur ne reconnaît pas | L'appel est converti en vrai appel et exécuté |
 | `actualite_plus_recente` | `search_site` | (classement) Une page ancienne passe devant l'actualité qui la corrige | L'actualité liée par la taxonomie est ajoutée après la page |
 
 ### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur

@@ -9,6 +9,7 @@ Chaque agent est une boucle « LLM avec outils -> exécution des outils -> LLM �
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -83,8 +84,9 @@ Tu aides à garder le site juste et lisible :
   donne une durée), puis rappelle le seuil d'ancienneté appliqué, indiqué par l'outil ;
 - inventaire ciblé (contenus d'un service, d'une thématique, d'une période, champs comme la meta description) :
   query_content ;
-- informations contradictoires entre pages (tarifs, horaires, délais) : compare_sources, puis indique
-  précisément quelles pages se contredisent, laquelle est la plus récente et quelle correction faire ;
+- informations contradictoires entre pages (tarifs, horaires, délais) : compare_sources, un appel par sujet,
+  puis indique précisément quelles pages se contredisent, laquelle est la plus récente et quelle correction faire.
+  Si un changement n'est pas encore en vigueur, propose de l'annoncer, sans remplacer l'information actuelle ;
 - audit ou réécriture d'une page : audit_page, puis propose un texte corrigé (à jour, phrases courtes,
   langage clair, inspiré du FALC) et une meta description de 150 caractères maximum.
 Appuie-toi uniquement sur les résultats des outils. Présente tes constats en listes, avec les URL concernées.
@@ -264,11 +266,52 @@ def _drop_unrequested_filters(response: AIMessage, question: str) -> AIMessage:
                      response_metadata={**(response.response_metadata or {}), "filtres_retires": removed})
 
 
+def _text_tool_call(text: str, tool_names: set[str]) -> dict | None:
+    """Appel d'outil écrit en texte dans la réponse au lieu d'être émis comme appel structuré :
+    {"name": "compare_sources", "arguments": {...}}, avec ou sans balises <tool_call> autour. None sinon."""
+    decoder = json.JSONDecoder()
+    for start in (m.start() for m in re.finditer(r"\{", text)):
+        try:
+            value, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if not isinstance(value, dict) or value.get("name") not in tool_names:
+            continue
+        args = value.get("arguments", value.get("args", {}))
+        if isinstance(args, str):  # certains serveurs encodent les arguments en chaîne JSON
+            try:
+                args = json.loads(args)
+            except ValueError:
+                continue
+        if isinstance(args, dict):
+            return {"name": value["name"], "args": args, "id": f"repare_{uuid.uuid4().hex[:8]}"}
+    return None
+
+
+def _repair_text_tool_call(response: AIMessage, tool_names: set[str]) -> AIMessage:
+    """Harness : convertit en vrai appel d'outil un appel que le modèle a écrit dans le texte de sa réponse.
+    Constaté avec Qwen2.5 14B en 4 bits : le marqueur <tool_call> sort sous forme de caractères parasites
+    (« علينе »), le serveur ne reconnaît pas l'appel et le JSON brut s'affichait comme réponse finale."""
+    if response.tool_calls or not isinstance(response.content, str):
+        return response
+    call = _text_tool_call(response.content, tool_names)
+    if not call:
+        return response
+    return AIMessage("", tool_calls=[call], id=response.id,
+                     response_metadata={**(response.response_metadata or {}), "appel_outil_repare": call["name"]})
+
+
 def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check: bool = False):
+    tool_names = {t.name for t in tools}
+
     def node(state: State) -> dict:
         model = llm().bind_tools(tools)
+
+        def ask(messages):  # chaque réponse du modèle passe par la réparation des appels d'outil écrits en texte
+            return _repair_text_tool_call(model.invoke(messages), tool_names)
+
         history = [SystemMessage(prompt)] + _recent(state["messages"])
-        response = model.invoke(history)
+        response = ask(history)
         # Harness : un filtre de recherche que l'usager n'a pas demandé est retiré avant l'exécution
         response = _drop_unrequested_filters(response, _turn_messages(state["messages"])[0].content)
         extra = []
@@ -277,7 +320,7 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
             # L'appel est refusé, le modèle doit redemander l'adresse ; s'il en invente encore une, le harness
             # pose lui-même la question à l'usager.
             extra = _refuse_invented_email(response, invented)
-            response = model.invoke(history + extra)
+            response = ask(history + extra)
             if _invented_emails(response, state["messages"]) or response.tool_calls:
                 response = AIMessage(EMAIL_QUESTION)
         if fallback_search and not response.tool_calls and _needs_fallback_search(state["messages"]):
@@ -289,7 +332,7 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
                                response_metadata={"repli_harness": True}),
                      search_site.invoke({"type": "tool_call", "id": call_id, "name": "search_site",
                                          "args": {"query": question}})]
-            response = model.invoke(history + extra)
+            response = ask(history + extra)
         if not response.tool_calls and isinstance(response.content, str):
             # Garde-fou déterministe : un lien qui ne pointe pas vers un contenu réel du site est retiré
             response.content, removed = sanitize_links(response.content)
@@ -337,6 +380,7 @@ GUARDRAIL_ROUTE = "routage_de_secours"
 GUARDRAIL_EMAIL = "email_non_fourni"
 GUARDRAIL_FILTER = "filtre_non_demande"
 GUARDRAIL_NEWER = "actualite_plus_recente"
+GUARDRAIL_REPAIRED = "appel_outil_repare"
 
 
 @dataclass(frozen=True)
@@ -360,7 +404,8 @@ def guardrails_of(message) -> list[str]:
     return ([GUARDRAIL_FALLBACK] if meta.get("repli_harness") else []) + \
         ([GUARDRAIL_LINKS] if meta.get("liens_retires") else []) + \
         ([GUARDRAIL_EMAIL] if meta.get("email_non_fourni") else []) + \
-        ([GUARDRAIL_FILTER] if meta.get("filtres_retires") else [])
+        ([GUARDRAIL_FILTER] if meta.get("filtres_retires") else []) + \
+        ([GUARDRAIL_REPAIRED] if meta.get("appel_outil_repare") else [])
 
 
 @dataclass(frozen=True)

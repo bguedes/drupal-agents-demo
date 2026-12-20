@@ -244,7 +244,7 @@ facultatif) envoie dans l'ordre :
 | `start` | `thread_id` (créé par le serveur s'il n'est pas fourni), `mode` |
 | `route` | décision du routeur : `info`, `demarche` ou `hors_sujet` |
 | `tool_call` / `tool_result` | outil appelé, avec ses arguments, puis son résultat (tronqué) |
-| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande` ou `actualite_plus_recente` |
+| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande`, `actualite_plus_recente` ou `appel_outil_repare` |
 | `answer` | réponse finale, `thread_id`, `trace_id` Langfuse ; `trace_url` pour la console interne seulement |
 | `error` | message générique (le détail est dans les journaux du serveur) |
 
@@ -322,8 +322,12 @@ docker compose exec api python -m app.cli --editorial    # copilote éditorial (
    lui-même une durée que la question ne donne pas (6 mois, constaté avec Qwen), la trace affiche le garde-fou
    `filtre_non_demande : months=6` et c'est la politique du site qui s'applique.
 8. « Vérifie la cohérence des tarifs de la cantine sur le site » : il trouve la contradiction et indique la correction.
-9. « Les tarifs du conservatoire et de la carte résident sont-ils cohérents ? » : deux autres contradictions, dont
-   un changement de tarif à venir.
+9. Deux autres contradictions, à poser en deux questions (posées ensemble, le modèle traite bien les deux sujets
+   séparément mais compare moins bien les montants) :
+   - « Les tarifs du conservatoire sont-ils cohérents ? » : la FAQ indique 150 euros par an, la page 180 euros ;
+   - « Vérifie la cohérence du tarif de la carte résident sur le site » : le constat calculé repère la date d'effet
+     du nouveau tarif (1er janvier 2027). Tant qu'il n'est pas en vigueur, le copilote propose d'annoncer le
+     changement sur la page, pas de remplacer le tarif actuel.
 10. « Liste les contenus du service Éducation avec leur date de mise à jour » : inventaire avec `query_content`.
 11. « Audite la page Inscriptions scolaires et propose une version à jour en langage clair ».
 
@@ -431,6 +435,8 @@ L'architecture suit quatre principes :
   - **filtre non demandé** : un filtre de `search_site` (type de contenu, service, date) ou un seuil d'ancienneté de
     `list_stale_content` que la question ne justifie pas est retiré avant l'appel. Les paramètres métier viennent de
     l'usager ou de la politique éditoriale du site, pas du modèle ;
+  - **appel d'outil réparé** : si le modèle écrit l'appel d'outil dans le texte de sa réponse au lieu de l'émettre
+    (marqueur abîmé par la quantification en 4 bits), le code le reconnaît, le convertit en vrai appel et l'exécute ;
   - **routage de secours** : si la sortie structurée du routeur est inexploitable, des règles choisissent la route.
 - **Le modèle est interchangeable.** Le code parle l'API compatible OpenAI : LM Studio en local, ou en production
   vLLM, un hébergement en France ou l'API Mistral, en changeant l'adresse dans `.env` :

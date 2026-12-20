@@ -17,7 +17,7 @@ from pydantic import TypeAdapter, ValidationError
 from . import config, content, index
 from . import tool_schemas as S
 from .drupal_client import Node, load_nodes
-from .fr_dates import date_span
+from .fr_dates import date_span, effective_dates, long_date
 from .schemas import Demande
 
 log = logging.getLogger("valmont.tools")
@@ -341,7 +341,32 @@ def list_stale_content(months: int | None = None) -> str:
 @tool(args_schema=S.CompareSourcesArgs)
 def compare_sources(topic: str) -> str:
     """Rassemble tout ce que le site dit sur un sujet (tarifs, horaires, délais...), regroupé par contenu
-    et trié du plus récent au plus ancien, pour repérer les informations contradictoires."""
+    et trié du plus récent au plus ancien, pour repérer les informations contradictoires. Un sujet par appel ;
+    un sujet double (« tarifs du conservatoire et de la carte résident ») est traité comme deux sujets."""
+    subjects = _split_subjects(topic)
+    if len(subjects) == 1:
+        return _compare_one(topic)
+    return (f"Sujets distincts, comparés séparément : {' ; '.join(subjects)}. "
+            "Ne compare pas les contenus d'un sujet à ceux de l'autre.\n\n"
+            + "\n\n".join(f"## Sujet {i} : {s}\n{_compare_one(s)}" for i, s in enumerate(subjects, 1)))
+
+
+def _split_subjects(topic: str) -> list[str]:
+    """« tarifs du conservatoire et de la carte résident » -> [« tarifs du conservatoire »,
+    « tarifs de la carte résident »] : le modèle mélangeait les deux sujets dans un seul appel. Seulement si
+    chaque partie a ses propres mots caractéristiques : « horaires et tarifs de la piscine » reste un sujet."""
+    parts = [p.strip() for p in re.split(r"\s+et\s+", topic) if p.strip()]
+    if len(parts) < 2 or not all(_topic_words(p) for p in parts):
+        return [topic]
+    head = parts[0].split()[0]
+    if _norm(head) not in GENERIC_TOPIC_WORDS:
+        return parts
+    # le mot générique du début (« tarifs ») vaut pour chaque sujet : « de la carte résident » -> « tarifs de la... »
+    return [parts[0]] + [p if p.split()[0].lower() not in ("de", "du", "des", "d'") and not p.startswith("d'")
+                         else f"{head} {p}" for p in parts[1:]]
+
+
+def _compare_one(topic: str) -> str:
     hits = index.search(topic, k=8)
     by_node: dict[int, list[dict]] = {}
     for h in hits:
@@ -397,9 +422,19 @@ def _chronology(topic: str, groups: list[list[dict]], dropped: int) -> str:
     chronologique. Le modèle n'a plus à comparer les dates (Qwen désignait la page de 2024 comme la plus récente).
     Le constat ne désigne pas de contenu de référence : le plus récent peut parler d'autre chose (un concert du
     conservatoire, pour le sujet « tarifs du conservatoire »)."""
+    upcoming = []
+
     def label(hs):
         h = hs[0]
-        return f"« {h['title']} » ({index.TYPE_LABELS[h['bundle']]}, modifié le {h['changed']})"
+        text = f"« {h['title']} » ({index.TYPE_LABELS[h['bundle']]}, modifié le {h['changed']})"
+        dates = effective_dates(" ".join([h["title"], *(x["text"] for x in hs)]))
+        if not dates:
+            return text
+        if (d := dates[-1]) > config.TODAY:
+            upcoming.append(d)
+            return (f"{text} ; date d'effet annoncée : {long_date(d, False)}, dans {(d - config.TODAY).days} jours, "
+                    "PAS ENCORE EN VIGUEUR")
+        return f"{text} ; date d'effet : {long_date(d, False)}, en vigueur"
     lines = [f"Constat (calculé) : {len(groups)} contenu(s) traitent de « {topic} »."]
     if len(groups) == 1:
         lines.append(f"- Seul contenu : {label(groups[0])}. Pas de comparaison possible entre contenus.")
@@ -409,6 +444,11 @@ def _chronology(topic: str, groups: list[list[dict]], dropped: int) -> str:
         lines += [f"{i}. {label(hs)}" for i, hs in enumerate(groups, 1)]
     if dropped:
         lines.append(f"- {dropped} contenu(s) hors sujet écarté(s) des résultats de la recherche.")
+    if upcoming:
+        # Constaté avec Qwen : il proposait de remplacer tout de suite le tarif actuel par celui de 2027
+        lines.append(f"Changement annoncé, pas encore en vigueur : jusqu'au {long_date(min(upcoming), False)}, "
+                     "l'information actuelle reste valable. Correction attendue : annoncer le changement et sa date "
+                     "sur les contenus plus anciens, sans remplacer l'information actuelle.")
     return "\n".join(lines)
 
 

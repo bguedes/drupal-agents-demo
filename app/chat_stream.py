@@ -10,7 +10,7 @@
   guardrail    {node, name, details}                  garde-fou du harness déclenché (recherche_de_repli,
                                                       liens_retires, routage_de_secours,
                                                       email_non_fourni, filtre_non_demande,
-                                                      actualite_plus_recente)
+                                                      actualite_plus_recente, appel_outil_repare)
   answer       {answer, thread_id, trace_id, trace_url}   réponse finale
   error        {message}                              échec (message générique, détails dans les journaux)
 
@@ -45,6 +45,7 @@ _DONE = object()
 GUARDRAIL_DETAILS = {
     G.GUARDRAIL_FALLBACK: "réponse sans lecture du site : recherche lancée par le harness",
     G.GUARDRAIL_EMAIL: "adresse e-mail absente des messages de l'usager : demande non créée, adresse redemandée",
+    G.GUARDRAIL_REPAIRED: "appel d'outil écrit en texte par le modèle : converti en appel et exécuté",
 }
 # Garde-fous dont le détail est une liste rangée dans response_metadata
 GUARDRAIL_LISTS = {G.GUARDRAIL_LINKS: "liens_retires", G.GUARDRAIL_FILTER: "filtres_retires",
