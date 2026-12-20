@@ -83,7 +83,7 @@ export interface FeedbackResponse {
 /** Garde-fou du harness déclenché. `details` : explication, ou liste des liens ou filtres retirés, ou des actualités ajoutées. */
 export interface GuardrailEvent {
   node: string
-  name: "recherche_de_repli" | "liens_retires" | "routage_de_secours" | "email_non_fourni" | "filtre_non_demande" | "actualite_plus_recente" | "appel_outil_repare"
+  name: "recherche_de_repli" | "liens_retires" | "routage_de_secours" | "email_non_fourni" | "filtre_non_demande" | "actualite_plus_recente" | "appel_outil_repare" | "donnee_non_sourcee" | "telephone_corrige" | "date_corrigee" | "bloc_outil_retire"
   details: string | string[]
 }
 

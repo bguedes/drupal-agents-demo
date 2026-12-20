@@ -244,7 +244,7 @@ facultatif) envoie dans l'ordre :
 | `start` | `thread_id` (créé par le serveur s'il n'est pas fourni), `mode` |
 | `route` | décision du routeur : `info`, `demarche` ou `hors_sujet` |
 | `tool_call` / `tool_result` | outil appelé, avec ses arguments, puis son résultat (tronqué) |
-| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande`, `actualite_plus_recente` ou `appel_outil_repare` |
+| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande`, `actualite_plus_recente`, `appel_outil_repare`, `donnee_non_sourcee`, `telephone_corrige`, `date_corrigee` ou `bloc_outil_retire` |
 | `answer` | réponse finale, `thread_id`, `trace_id` Langfuse ; `trace_url` pour la console interne seulement |
 | `error` | message générique (le détail est dans les journaux du serveur) |
 
@@ -329,7 +329,10 @@ docker compose exec api python -m app.cli --editorial    # copilote éditorial (
      du nouveau tarif (1er janvier 2027). Tant qu'il n'est pas en vigueur, le copilote propose d'annoncer le
      changement sur la page, pas de remplacer le tarif actuel.
 10. « Liste les contenus du service Éducation avec leur date de mise à jour » : inventaire avec `query_content`.
-11. « Audite la page Inscriptions scolaires et propose une version à jour en langage clair ».
+11. « Audite la page Inscriptions scolaires et propose une version à jour en langage clair » : `audit_page` relève
+    l'ancienneté, les années dépassées et la meta description manquante. Les dates de la prochaine campagne ne sont
+    nulle part sur le site : le copilote laisse un emplacement à compléter par le service Éducation. S'il invente
+    une date, le garde-fou `donnee_non_sourcee` l'ajoute à un avertissement sous la réponse.
 
 **Boucle complète avec le vrai Drupal**
 12. Dans le back-office Drupal, ouvrir la page « Restauration scolaire et tarifs de la cantine », remplacer les
@@ -426,8 +429,12 @@ L'architecture suit quatre principes :
 - **Des garde-fous déterministes encadrent le modèle** (le *harness*). Tous sont signalés dans la trace :
   - **recherche de repli** : si l'agent Info s'apprête à répondre sans avoir lu le texte du site (mauvais outil,
     filtres trop stricts), le code lance lui-même `search_site` avec la question de l'usager, puis lui redonne la main ;
-  - **liens vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site. Un lien inventé par
-    le modèle est retiré ;
+  - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et
+    chaque numéro de téléphone aux numéros du site. Un lien inventé ou abîmé est retiré ; un numéro tronqué est
+    complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré ;
+  - **date de filtre recalculée** : pour « depuis octobre », la date du filtre est calculée par le code (le plus
+    récent mois d'octobre passé), pas choisie par le modèle ;
+  - **faux résultat d'outil retiré** : un bloc `<tool_response>` écrit par le modèle dans sa réponse est supprimé ;
   - **e-mail fourni par l'usager** : avant de créer une demande, le code vérifie que l'adresse e-mail figure dans
     les messages de l'usager. Une adresse devinée par le modèle (« ana.lopez » devenu « ana.lopez@exemple.com »)
     est refusée : la demande n'est pas créée et le modèle doit redemander l'adresse ; s'il en invente encore une,
@@ -437,6 +444,9 @@ L'architecture suit quatre principes :
     l'usager ou de la politique éditoriale du site, pas du modèle ;
   - **appel d'outil réparé** : si le modèle écrit l'appel d'outil dans le texte de sa réponse au lieu de l'émettre
     (marqueur abîmé par la quantification en 4 bits), le code le reconnaît, le convertit en vrai appel et l'exécute ;
+  - **date sans source** (copilote éditorial) : une date de la proposition qu'aucun contenu consulté ne contient
+    est signalée par un avertissement, sans modifier le texte ; le prompt demande un emplacement à compléter
+    plutôt qu'une date devinée ;
   - **routage de secours** : si la sortie structurée du routeur est inexploitable, des règles choisissent la route.
 - **Le modèle est interchangeable.** Le code parle l'API compatible OpenAI : LM Studio en local, ou en production
   vLLM, un hébergement en France ou l'API Mistral, en changeant l'adresse dans `.env` :

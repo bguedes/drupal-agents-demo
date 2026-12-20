@@ -445,7 +445,11 @@
               "email_non_fourni",
               "filtre_non_demande",
               "actualite_plus_recente",
-              "appel_outil_repare"
+              "appel_outil_repare",
+              "donnee_non_sourcee",
+              "telephone_corrige",
+              "date_corrigee",
+              "bloc_outil_retire"
             ],
             "title": "Name",
             "type": "string"

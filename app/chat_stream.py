@@ -10,7 +10,9 @@
   guardrail    {node, name, details}                  garde-fou du harness déclenché (recherche_de_repli,
                                                       liens_retires, routage_de_secours,
                                                       email_non_fourni, filtre_non_demande,
-                                                      actualite_plus_recente, appel_outil_repare)
+                                                      actualite_plus_recente, appel_outil_repare,
+                                                      donnee_non_sourcee, telephone_corrige,
+                                                      date_corrigee, bloc_outil_retire)
   answer       {answer, thread_id, trace_id, trace_url}   réponse finale
   error        {message}                              échec (message générique, détails dans les journaux)
 
@@ -49,7 +51,9 @@ GUARDRAIL_DETAILS = {
 }
 # Garde-fous dont le détail est une liste rangée dans response_metadata
 GUARDRAIL_LISTS = {G.GUARDRAIL_LINKS: "liens_retires", G.GUARDRAIL_FILTER: "filtres_retires",
-                   G.GUARDRAIL_NEWER: G.NEWER_NEWS}
+                   G.GUARDRAIL_NEWER: G.NEWER_NEWS, G.GUARDRAIL_UNSOURCED: "donnees_non_sourcees",
+                   G.GUARDRAIL_PHONE: "telephones_corriges", G.GUARDRAIL_DATE: "dates_corrigees",
+                   G.GUARDRAIL_BLOCK: "blocs_outil_retires"}
 
 
 def sse(event: str, data: BaseModel) -> str:

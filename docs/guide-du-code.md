@@ -383,10 +383,14 @@ visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et ni
 |---|---|---|---|
 | `routage_de_secours` | routeur | Sortie structurée absente ou invalide, serveur indisponible | Route choisie par des règles |
 | `recherche_de_repli` | Info | Répond sans avoir lu le texte du site | Lance `search_site` avec la question, puis rend la main |
-| `liens_retires` | tous | Invente une URL | Le lien est retiré, son libellé reste |
+| `liens_retires` | tous | Invente ou abîme une URL, y compris entre parenthèses simples | Le lien est retiré, son libellé reste |
 | `email_non_fourni` | Démarches | Invente ou complète une adresse e-mail | Appel refusé, l'adresse est redemandée |
 | `filtre_non_demande` | Info, Démarches, Éditorial | Ajoute à `search_site` un filtre que l'usager n'a pas demandé, ou choisit lui-même le seuil d'ancienneté de `list_stale_content` (6 mois au lieu de la politique du site) | Le filtre ou le seuil est retiré avant l'appel ; l'outil applique `STALE_MONTHS` (12 mois) et l'annonce |
 | `appel_outil_repare` | tous | Écrit l'appel d'outil dans le texte de sa réponse (marqueur `<tool_call>` abîmé par la quantification), que le serveur ne reconnaît pas | L'appel est converti en vrai appel et exécuté |
+| `donnee_non_sourcee` | Éditorial | Écrit dans sa proposition une date qu'aucune source du tour ne contient (années décalées sur une page à mettre à jour) | Avertissement ajouté à la réponse, texte proposé inchangé |
+| `telephone_corrige` | tous | Cite un numéro de téléphone tronqué ou absent du site | Numéro complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré |
+| `date_corrigee` | tous | Filtre « depuis octobre » sur une mauvaise année (`updated_after`) | Date recalculée : le plus récent mois d'octobre passé |
+| `bloc_outil_retire` | tous | Ajoute à sa réponse un faux bloc `<tool_response>` (données inventées présentées comme un résultat d'outil) | Bloc retiré de la réponse |
 | `actualite_plus_recente` | `search_site` | (classement) Une page ancienne passe devant l'actualité qui la corrige | L'actualité liée par la taxonomie est ajoutée après la page |
 
 ### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur

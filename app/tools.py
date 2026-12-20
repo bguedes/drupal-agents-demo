@@ -80,8 +80,45 @@ def sanitize_links(text: str) -> tuple[str, list[str]]:
         removed.append(url)
         return m.group(0)[len(url):]
 
-    text = re.sub(r"(?<![(\[])https?://[^\s<>\]]+", bare, text)
+    # URL nue, y compris entre parenthèses simples « Titre (http://...) » ; seule la cible d'un lien Markdown
+    # « ](http://...) », déjà vérifiée, est ignorée. Constaté avec Gemma 4 : « (http://localhost:8/seniors/navette) »
+    text = re.sub(r"(?<!\]\()https?://[^\s<>\]]+", bare, text)
+    if removed:
+        text = re.sub(r" ?\(\s*\)", "", text)  # parenthèses vidées par une URL retirée
     return text, removed
+
+
+# Numéro de téléphone français : « 01 30 00 00 00 », « 01.30.00.00.00 », « 0130000000 », ou tronqué (« 01 30 00 00 »)
+PHONE = re.compile(r"(?<![\d.,])0[1-9](?:[ .-]?\d{2}){3,4}(?![\d,])")
+PHONE_REMOVED = "(numéro non vérifié retiré : voir la page Contact du site)"
+
+
+def _digits(s: str) -> str:
+    return re.sub(r"\D", "", s)
+
+
+def known_phones() -> dict[str, str]:
+    """Numéros de téléphone présents dans les contenus du site : chiffres -> forme affichée sur le site."""
+    return {_digits(m.group(0)): m.group(0) for n in _nodes() for m in PHONE.finditer(n.text)
+            if len(_digits(m.group(0))) == 10}
+
+
+def sanitize_phones(text: str) -> tuple[str, list[str]]:
+    """Vérifie chaque numéro de téléphone de la réponse contre ceux du site. Un numéro tronqué qui ne peut
+    correspondre qu'à un seul numéro du site est complété ; un numéro inconnu est retiré. Constaté avec Gemma 4 :
+    « contactez la mairie au 01 30 00 00 » au lieu de 01 30 00 00 00."""
+    known, changes = known_phones(), []
+
+    def check(m):
+        found = _digits(m.group(0))
+        if found in known:
+            return m.group(0)
+        candidates = [d for d in known if d.startswith(found)]
+        replacement = known[candidates[0]] if len(candidates) == 1 else PHONE_REMOVED
+        changes.append(f"{m.group(0)} -> {replacement}")
+        return replacement
+
+    return PHONE.sub(check, text), changes
 
 
 def _fmt_hit(h: dict) -> str:

@@ -14,6 +14,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -24,9 +25,11 @@ from langgraph.prebuilt import ToolNode
 from pydantic import ValidationError
 
 from . import config, tracing
+from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
 from .tool_schemas import CONTENT_TYPE_ALIASES, tool_argument_error
-from .tools import NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, sanitize_links, search_site
+from .tools import (NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, sanitize_links, sanitize_phones,
+                    search_site)
 
 log = logging.getLogger("valmont.graph")
 
@@ -87,9 +90,14 @@ Tu aides à garder le site juste et lisible :
 - informations contradictoires entre pages (tarifs, horaires, délais) : compare_sources, un appel par sujet,
   puis indique précisément quelles pages se contredisent, laquelle est la plus récente et quelle correction faire.
   Si un changement n'est pas encore en vigueur, propose de l'annoncer, sans remplacer l'information actuelle ;
-- audit ou réécriture d'une page : audit_page, puis propose un texte corrigé (à jour, phrases courtes,
-  langage clair, inspiré du FALC) et une meta description de 150 caractères maximum.
-Appuie-toi uniquement sur les résultats des outils. Présente tes constats en listes, avec les URL concernées.
+- audit ou réécriture d'une page : audit_page, puis propose un texte corrigé et une meta description de
+  150 caractères maximum. Texte en langage clair, inspiré du FALC : vouvoiement, une idée par phrase, phrases
+  de 15 mots au plus, étapes numérotées pour une démarche, liste à puces pour les pièces à fournir, pas de
+  sigle sans explication.
+Appuie-toi uniquement sur les résultats des outils. N'invente jamais une date, un montant, un horaire ou un
+contact : une information à mettre à jour que les outils ne donnent pas devient un emplacement à remplir, par
+exemple [à compléter par le service Éducation : dates d'inscription]. N'écris pas qu'une démarche est ouverte
+si les outils ne le disent pas. Présente tes constats en listes, avec les URL concernées.
 Tes propositions sont soumises à validation humaine avant publication."""
 
 OFF_TOPIC = ("Je suis l'assistant du site de la Ville de Valmont-sur-Seine : je peux vous renseigner sur les "
@@ -301,7 +309,105 @@ def _repair_text_tool_call(response: AIMessage, tool_names: set[str]) -> AIMessa
                      response_metadata={**(response.response_metadata or {}), "appel_outil_repare": call["name"]})
 
 
-def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check: bool = False):
+PLACEHOLDER = re.compile(r"\[[^\]]*\]")
+
+
+def _unsourced_dates(answer: str, turn: list[AnyMessage]) -> list[str]:
+    """Dates et années de la réponse qu'aucune source du tour ne contient (question, résultats d'outils, date du
+    jour). Les emplacements à remplir ([à compléter : ...]) ne comptent pas. Constaté avec Qwen sur l'audit de la
+    page Inscriptions scolaires : il a décalé les années (« du 1er février au 31 mars 2026 ») au lieu de laisser
+    la date à compléter, et la période proposée était déjà passée."""
+    sources = " ".join(m.content for m in turn if isinstance(m, (HumanMessage, ToolMessage))
+                       and isinstance(m.content, str)) + f" {TODAY_FR}"
+    text = PLACEHOLDER.sub(" ", answer)
+    known_dates = cited_dates(sources)
+    known_years = set(re.findall(r"\b20\d\d\b", sources))
+    dates = sorted(d for d in cited_dates(text) if d not in known_dates)
+    covered = {str(d.year) for d in dates}
+    years = sorted(y for y in set(re.findall(r"\b20\d\d\b", without_dates(text)))
+                   if y not in known_years and y not in covered)
+    return [long_date(d, False) for d in dates] + years
+
+
+def _flag_unsourced_dates(response: AIMessage, turn: list[AnyMessage]) -> AIMessage:
+    """Harness : signale dans la réponse les dates sans source, sans modifier le texte proposé (un remplacement
+    automatique pourrait le rendre incohérent). Le contributeur valide avant publication."""
+    if response.tool_calls or not isinstance(response.content, str):
+        return response
+    unsourced = _unsourced_dates(response.content, turn)
+    if unsourced:
+        response.content += ("\n\n⚠️ À vérifier avant publication : ces dates ne figurent dans aucun contenu du "
+                             f"site consulté : {', '.join(unsourced)}. Faites-les confirmer par le service concerné.")
+        response.response_metadata["donnees_non_sourcees"] = unsourced
+    return response
+
+
+PLAIN_MONTHS = ("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre",
+                "novembre", "decembre")
+SINCE_MONTH = re.compile(r"\b(?:depuis|apres|a partir|a compter|publiees? en|parues? en|en)(?: d[eu']?| le)?"
+                         r" (?:(1er|\d{1,2}) )?(" + "|".join(PLAIN_MONTHS) + r")\b")
+
+
+def _since_month(question: str) -> str | None:
+    """« depuis octobre » (sans année dans la question) -> date du plus récent 1er octobre passé, AAAA-MM-JJ.
+    None si la question donne une année ou ne cite pas de mois."""
+    said = _plain(question)
+    if re.search(r"\b20\d\d\b", said) or not (m := SINCE_MONTH.search(said)):
+        return None
+    month, day = PLAIN_MONTHS.index(m.group(2)) + 1, 1 if m.group(1) in (None, "1er") else int(m.group(1))
+    today = config.TODAY
+    year = today.year if (month, day) <= (today.month, today.day) else today.year - 1
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+DATE_FILTER_TOOLS = {"search_site", "query_content"}
+
+
+def _correct_month_dates(response: AIMessage, question: str) -> AIMessage:
+    """Harness : la date d'un filtre « depuis octobre » est recalculée par le code (le plus récent mois d'octobre
+    passé). Constaté avec Gemma 4 : updated_after="2024-10-01" pour « les actualités publiées depuis octobre »,
+    en décembre 2026 ; la réponse n'était juste que parce que le modèle avait relu les dates lui-même."""
+    expected = _since_month(question)
+    if not expected:
+        return response
+    calls, fixed = [], []
+    for call in response.tool_calls:
+        given = str(call["args"].get("updated_after") or "")
+        if call["name"] in DATE_FILTER_TOOLS and given and given != expected:
+            fixed.append(f"updated_after={given} -> {expected}")
+            call = {**call, "args": {**call["args"], "updated_after": expected}}
+        calls.append(call)
+    if not fixed:
+        return response
+    return AIMessage(response.content, tool_calls=calls, id=response.id,
+                     response_metadata={**(response.response_metadata or {}), "dates_corrigees": fixed})
+
+
+# C. blocs d'outil recopiés ou inventés dans la réponse finale
+TOOL_BLOCK = re.compile(r"<(tool_response|tool_call|tool_result)>.*?(?:</\1>|$)|</?(?:tool_response|tool_call|tool_result)>",
+                        re.S)
+
+
+def _strip_tool_blocks(response: AIMessage) -> AIMessage:
+    """Harness : retire de la réponse finale les blocs <tool_response> ou <tool_call> écrits par le modèle.
+    Constaté avec Qwen2.5 14B : après sa réponse, il a ajouté un faux <tool_response> avec une page et des tarifs
+    de carte résident qui n'existent pas, présentés comme un résultat d'outil."""
+    if response.tool_calls or not isinstance(response.content, str):
+        return response
+    blocks = [m.group(0) for m in TOOL_BLOCK.finditer(response.content)]
+    if not blocks:
+        return response
+    text = TOOL_BLOCK.sub("", response.content)
+    response.content = re.sub(r"(\n\s*-{3,}\s*)+$", "", text.strip()).strip()
+    response.response_metadata["blocs_outil_retires"] = [" ".join(b.split())[:120] for b in blocks]
+    return response
+
+
+def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check: bool = False,
+           source_check: bool = False):
     tool_names = {t.name for t in tools}
 
     def node(state: State) -> dict:
@@ -314,6 +420,7 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
         response = ask(history)
         # Harness : un filtre de recherche que l'usager n'a pas demandé est retiré avant l'exécution
         response = _drop_unrequested_filters(response, _turn_messages(state["messages"])[0].content)
+        response = _correct_month_dates(response, _turn_messages(state["messages"])[0].content)
         extra = []
         if email_check and (invented := _invented_emails(response, state["messages"])):
             # Harness : le modèle allait créer une demande avec une adresse que l'usager n'a pas donnée.
@@ -333,11 +440,18 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
                      search_site.invoke({"type": "tool_call", "id": call_id, "name": "search_site",
                                          "args": {"query": question}})]
             response = ask(history + extra)
+        response = _strip_tool_blocks(response)
         if not response.tool_calls and isinstance(response.content, str):
             # Garde-fou déterministe : un lien qui ne pointe pas vers un contenu réel du site est retiré
             response.content, removed = sanitize_links(response.content)
             if removed:
                 response.response_metadata["liens_retires"] = removed
+            # De même pour un numéro de téléphone absent du site (complété s'il est tronqué sans ambiguïté)
+            response.content, phones = sanitize_phones(response.content)
+            if phones:
+                response.response_metadata["telephones_corriges"] = phones
+        if source_check:
+            response = _flag_unsourced_dates(response, _turn_messages(state["messages"]) + extra)
         return {"messages": extra + [response]}
     return node
 
@@ -358,7 +472,7 @@ def build_graph():
     g.add_node("outils_info", ToolNode(CITIZEN_INFO_TOOLS, handle_tool_errors=tool_argument_error))
     g.add_node("agent_demarches", _agent(DEMARCHES_PROMPT, DEMARCHES_TOOLS, email_check=True))
     g.add_node("outils_demarches", ToolNode(DEMARCHES_TOOLS, handle_tool_errors=tool_argument_error))
-    g.add_node("agent_editorial", _agent(EDITORIAL_PROMPT, EDITORIAL_TOOLS))
+    g.add_node("agent_editorial", _agent(EDITORIAL_PROMPT, EDITORIAL_TOOLS, source_check=True))
     g.add_node("outils_editorial", ToolNode(EDITORIAL_TOOLS, handle_tool_errors=tool_argument_error))
     g.add_node("hors_sujet", off_topic)
 
@@ -381,6 +495,10 @@ GUARDRAIL_EMAIL = "email_non_fourni"
 GUARDRAIL_FILTER = "filtre_non_demande"
 GUARDRAIL_NEWER = "actualite_plus_recente"
 GUARDRAIL_REPAIRED = "appel_outil_repare"
+GUARDRAIL_UNSOURCED = "donnee_non_sourcee"
+GUARDRAIL_PHONE = "telephone_corrige"
+GUARDRAIL_DATE = "date_corrigee"
+GUARDRAIL_BLOCK = "bloc_outil_retire"
 
 
 @dataclass(frozen=True)
@@ -405,7 +523,11 @@ def guardrails_of(message) -> list[str]:
         ([GUARDRAIL_LINKS] if meta.get("liens_retires") else []) + \
         ([GUARDRAIL_EMAIL] if meta.get("email_non_fourni") else []) + \
         ([GUARDRAIL_FILTER] if meta.get("filtres_retires") else []) + \
-        ([GUARDRAIL_REPAIRED] if meta.get("appel_outil_repare") else [])
+        ([GUARDRAIL_REPAIRED] if meta.get("appel_outil_repare") else []) + \
+        ([GUARDRAIL_UNSOURCED] if meta.get("donnees_non_sourcees") else []) + \
+        ([GUARDRAIL_PHONE] if meta.get("telephones_corriges") else []) + \
+        ([GUARDRAIL_DATE] if meta.get("dates_corrigees") else []) + \
+        ([GUARDRAIL_BLOCK] if meta.get("blocs_outil_retires") else [])
 
 
 @dataclass(frozen=True)
