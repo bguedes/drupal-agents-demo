@@ -33,7 +33,7 @@ _load_dotenv()
 # vLLM, llama.cpp, Mistral...). Le chat et les embeddings passent par la même adresse.
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://localhost:1234/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "lm-studio")  # un serveur local ignore la clé, mais le client en exige une
-LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5-14b-instruct")
+LLM_MODEL = os.getenv("LLM_MODEL", "google/gemma-4-12b")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-bge-m3")  # "fake" = tests sans serveur de modèles
 
 # Source Drupal : vide = fichiers JSON:API locaux ; sinon URL d'un Drupal exposant /jsonapi

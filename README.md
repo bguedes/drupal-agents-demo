@@ -36,7 +36,7 @@ Le site fictif compte 54 contenus et un historique de demandes. Il contient volo
 
 ## Démarrage rapide
 
-Pour ceux qui ont déjà Docker Desktop et LM Studio, avec Qwen2.5 14B Instruct et bge-m3 téléchargés et le serveur
+Pour ceux qui ont déjà Docker Desktop et LM Studio, avec Gemma 4 12B et bge-m3 téléchargés et le serveur
 démarré (onglet Developer > Start Server) :
 
 ```bash
@@ -59,7 +59,9 @@ Il faut deux modèles :
 
 | Modèle de chat | Taille (4 bits) | Quand le choisir |
 |---|---|---|
-| **Qwen2.5 14B Instruct** (recommandé) | ~9 Go | Le meilleur compromis : appels d'outils fiables, bon français. |
+| **Gemma 4 12B** (recommandé) | ~7 Go | Le plus fiable sur les faits au comparatif de décembre 2026 (5 questions éditoriales sur 6 justes, contre 3 pour Qwen2.5 14B), et le plus léger : de la marge avec Docker lancé. |
+| Qwen2.5 14B Instruct | ~8,5 Go | Recommandé jusqu'en décembre 2026. Appels d'outils fiables, mais listes incomplètes, et il a inventé un résultat d'outil au comparatif. |
+| Ministral 3 14B Instruct | ~7 Go | Modèle de Mistral AI (argument souveraineté), meilleure rédaction en langage clair, mais invente plus de détails au comparatif. |
 | Mistral Nemo Instruct 12B | ~7 Go | Plus léger et plus rapide. Modèle de Mistral AI : argument souveraineté. Appels d'outils un peu moins fiables. |
 | Mistral Small 3.2 24B Instruct | ~15 Go | Meilleure qualité, mais très serré en mémoire : contexte limité à 4096, autres applications fermées. |
 
@@ -68,8 +70,8 @@ Il faut deux modèles :
 | **bge-m3** (recommandé) | ~1,2 Go | Multilingue, très bon en français. |
 | nomic-embed-text v1.5 | ~0,3 Go | Repli possible, surtout entraîné sur l'anglais. Fourni d'office avec LM Studio. |
 
-Budget avec la configuration recommandée : environ 9 Go pour le chat, 1,5 Go pour un contexte de 8 000 tokens
-et 1,2 Go pour les embeddings, soit **environ 12 Go**.
+Budget avec la configuration recommandée : environ 7 Go pour le chat, 1,5 Go pour un contexte de 8 000 tokens
+et 1,2 Go pour les embeddings, soit **environ 10 Go**.
 
 Les modèles plus petits (7-8B) fonctionnent, mais se trompent plus souvent d'outil ou d'arguments.
 
@@ -78,7 +80,7 @@ Les modèles plus petits (7-8B) fonctionnent, mais se trompent plus souvent d'ou
 1. Installer LM Studio depuis [lmstudio.ai](https://lmstudio.ai). Sur Mac, choisir de préférence les versions
    **MLX** des modèles, plus rapides sur puce Apple ; les versions GGUF fonctionnent aussi.
 2. Télécharger les modèles (onglet **Discover**, la loupe) :
-   - chat : chercher `Qwen2.5 14B Instruct` et prendre une quantification **4 bits** (MLX 4bit ou GGUF Q4_K_M) ;
+   - chat : chercher `Gemma 4 12B` et prendre une quantification **4 bits** (MLX 4bit ou GGUF Q4_K_M) ;
    - embeddings : chercher `bge-m3` (une version GGUF). À défaut, `nomic-embed-text-v1.5` est déjà installé.
 3. Démarrer le serveur : onglet **Developer**, bouton **Start Server**. Il écoute sur le port 1234.
    Activer **Just-in-Time model loading** dans les réglages du serveur : les modèles se chargent à la première requête.
@@ -93,7 +95,7 @@ Les modèles plus petits (7-8B) fonctionnent, mais se trompent plus souvent d'ou
    ```
 6. Reporter les identifiants dans `.env` (valeurs par défaut ci-dessous) :
    ```
-   LLM_MODEL=qwen2.5-14b-instruct
+   LLM_MODEL=google/gemma-4-12b
    EMBED_MODEL=text-embedding-bge-m3
    ```
 
@@ -370,7 +372,7 @@ quatre appels au LLM. Faire une première question avant la démo pour que les m
 | « Connection refused » ou « Erreur » dans l'interface | Serveur de modèles arrêté | Démarrer le serveur de LM Studio (Developer > Start Server). |
 | Même erreur, uniquement avec Docker | Le serveur n'accepte pas les connexions venant des conteneurs | LM Studio : activer **Serve on Local Network** dans les réglages du serveur. |
 | « model not found » | Identifiant de modèle erroné dans `.env` | `curl http://localhost:1234/v1/models` (ou `lms ls`). Puis `docker compose restart api`. |
-| L'agent répond sans appeler d'outil, ou invente | Modèle trop petit, ou contexte trop court | Utiliser Qwen2.5 14B. Dans LM Studio, vérifier la longueur de contexte (8192). |
+| L'agent répond sans appeler d'outil, ou invente | Modèle trop petit, ou contexte trop court | Utiliser Gemma 4 12B. Dans LM Studio, vérifier la longueur de contexte (8192). |
 | Erreur de dimension d'embeddings après un changement de modèle | Index construit avec l'ancien modèle | L'index se reconstruit tout seul au démarrage. Sinon, `./run.sh reindex` ou `docker compose down -v`. |
 | `docker compose logs api` affiche « En attente de Drupal » longtemps | Installation de Drupal en cours, ou en échec | `docker compose logs -f drupal`. En cas d'échec, `docker compose down -v` puis relancer. |
 | Construction de l'image Drupal en échec | Téléchargement de Drush via Composer interrompu | Relancer `docker compose build drupal`. Vérifier la connexion internet. |
@@ -401,7 +403,7 @@ flowchart LR
         T[[Outils]]
     end
     subgraph Modèles["Serveur de modèles local"]
-        L[LM Studio, API OpenAI<br/>Qwen2.5 14B, bge-m3]
+        L[LM Studio, API OpenAI<br/>Gemma 4 12B, bge-m3]
     end
     UI[Site public React<br/>et ligne de commande<br/>via l'API FastAPI]
 
@@ -592,7 +594,7 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | Besoin | Choix | Pourquoi | Alternatives |
 |---|---|---|---|
 | Orchestration | LangGraph | Chemins explicites, résultat prévisible avec un petit modèle, mémoire et validation humaine intégrées. | CrewAI (prototypage rapide de rôles qui collaborent), LangChain seul. |
-| Modèle de chat | Qwen2.5 14B, local | Appels d'outils fiables et bon français, dans 9 Go. | Mistral Nemo ou Small (Mistral AI), API Mistral, modèles hébergés en France. |
+| Modèle de chat | Gemma 4 12B, local | Le plus fiable sur les faits au comparatif des modèles de 12 à 14B, dans 7 Go. | Mistral Nemo ou Small (Mistral AI), API Mistral, modèles hébergés en France. |
 | Embeddings | bge-m3 | Multilingue, bon en français, léger. | Modèles Mistral ou OpenAI via API. |
 | Index vectoriel | PostgreSQL + pgvector | Base relationnelle standard, connue des équipes d'exploitation ; ~30 Mo de mémoire ; filtres en SQL ; plein texte natif pour une future recherche hybride. | MongoDB Atlas Vector Search (plus gourmand en mémoire), OpenSearch, Solr ou Search API côté Drupal, Chroma. |
 | Interface | Site React via une API FastAPI | Le front ne parle qu'à l'API, que les agents utilisent aussi ; Drupal reste caché derrière. | Widget intégré au site Drupal, module d'administration Drupal. |

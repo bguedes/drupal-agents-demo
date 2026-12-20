@@ -47,7 +47,7 @@ flowchart LR
     T --> CRM[(CRM simulé<br/>fichier JSON)]
     N -->|JSON:API| D[Drupal 11 :8081]
     I -.construit depuis.-> D
-    G -->|API compatible OpenAI| L[LM Studio sur l'hôte<br/>Qwen2.5 14B + bge-m3]
+    G -->|API compatible OpenAI| L[LM Studio sur l'hôte<br/>Gemma 4 12B + bge-m3]
     G -.callback.-> LF[Langfuse :3000]
 ```
 
