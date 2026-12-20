@@ -38,11 +38,14 @@ def main():
     graph, thread = build_graph(), uuid.uuid4().hex
     questions = [a.question] if a.question else None
     print(f"Mode {mode}. Ctrl+C pour quitter.")
-    while True:
-        q = questions.pop(0) if questions else (None if a.question else input("\nVous > ").strip())
-        if not q:
-            break
-        print(f"\nAssistant >\n{run_turn(graph, q, mode, thread, on_event=trace)}")
+    try:
+        while True:
+            q = questions.pop(0) if questions else (None if a.question else input("\nVous > ").strip())
+            if not q:
+                break
+            print(f"\nAssistant >\n{run_turn(graph, q, mode, thread, on_event=trace)}")
+    except (KeyboardInterrupt, EOFError):
+        print("\nAu revoir.")
 
 
 if __name__ == "__main__":

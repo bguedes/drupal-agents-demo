@@ -79,7 +79,8 @@ Ne crée jamais de demande sans nom ni e-mail. Vouvoiement, réponses courtes.""
 EDITORIAL_PROMPT = f"""Tu es le copilote éditorial des contributeurs du site Drupal de la Ville de Valmont-sur-Seine.
 Nous sommes le {TODAY_FR}.
 Tu aides à garder le site juste et lisible :
-- contenus obsolètes ou sans meta description : list_stale_content ;
+- contenus obsolètes ou sans meta description : list_stale_content (ne renseigne months que si le contributeur
+  donne une durée), puis rappelle le seuil d'ancienneté appliqué, indiqué par l'outil ;
 - inventaire ciblé (contenus d'un service, d'une thématique, d'une période, champs comme la meta description) :
   query_content ;
 - informations contradictoires entre pages (tarifs, horaires, délais) : compare_sources, puis indique
@@ -228,12 +229,31 @@ def _unrequested_filters(args: dict, question: str) -> list[str]:
     return dropped
 
 
+# Une durée ou une date dans la question justifie le seuil d'ancienneté de list_stale_content
+DURATION_WORDS = re.compile(
+    r"\b(\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|dix huit|vingt quatre)\s+"
+    r"(jours?|semaines?|mois|trimestres?|semestres?|ans?|annees?)\b"
+    r"|\b(depuis|avant|plus de|moins de)\b.*\b(20\d\d|an|ans|annee|annees|mois)\b"
+    r"|\b(semestre|trimestre)\b")
+
+
+def _unrequested_stale_months(args: dict, question: str) -> list[str]:
+    """Seuil d'ancienneté de list_stale_content que la question ne justifie pas : sans durée demandée, la politique
+    éditoriale du site (config.STALE_MONTHS) s'applique, pas une valeur choisie par le modèle (6 mois avec Qwen)."""
+    return ["months"] if args.get("months") is not None and not DURATION_WORDS.search(_plain(question)) else []
+
+
+# Arguments à contrôler par outil : renvoient les arguments que la question de l'usager ne justifie pas
+UNREQUESTED_ARGS = {"search_site": _unrequested_filters, "list_stale_content": _unrequested_stale_months}
+
+
 def _drop_unrequested_filters(response: AIMessage, question: str) -> AIMessage:
-    """Retire de chaque appel à search_site les filtres que l'usager n'a pas demandés (nouveau message, marqué
-    pour la trace) ; renvoie le message tel quel si rien n'est retiré."""
+    """Retire de chaque appel à search_site ou list_stale_content les filtres que l'usager n'a pas demandés
+    (nouveau message, marqué pour la trace) ; renvoie le message tel quel si rien n'est retiré."""
     calls, removed = [], []
     for call in response.tool_calls:
-        dropped = _unrequested_filters(call["args"], question) if call["name"] == "search_site" else []
+        check = UNREQUESTED_ARGS.get(call["name"])
+        dropped = check(call["args"], question) if check else []
         if dropped:
             removed.extend(f"{k}={call['args'][k]}" for k in dropped)
             call = {**call, "args": {k: v for k, v in call["args"].items() if k not in dropped}}

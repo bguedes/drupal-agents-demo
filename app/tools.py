@@ -318,9 +318,10 @@ def get_request_status(request_number: str) -> str:
 # ---------- Outils du copilote éditorial ----------
 
 @tool(args_schema=S.StaleContentArgs)
-def list_stale_content(months: int = 12) -> str:
-    """Liste les contenus du site non mis à jour depuis plus de `months` mois,
-    ainsi que les pages sans meta description (SEO)."""
+def list_stale_content(months: int | None = None) -> str:
+    """Liste les contenus du site non mis à jour depuis plus de `months` mois (par défaut, le seuil de la
+    politique éditoriale), ainsi que les pages sans meta description (SEO)."""
+    months = months or config.STALE_MONTHS
     lines = []
     for n in sorted(_nodes(), key=lambda n: n.changed):
         age = (config.TODAY - n.changed).days // 30
@@ -332,7 +333,9 @@ def list_stale_content(months: int = 12) -> str:
         if issues:
             lines.append(f"- {n.title} ({index.TYPE_LABELS[n.bundle]}, {n.url}, modifié le {n.changed}) : "
                          + ", ".join(issues))
-    return "\n".join(lines) or "Aucun contenu à signaler."
+    origin = "demandé" if months != config.STALE_MONTHS else "politique éditoriale du site"
+    return (f"Seuil d'ancienneté appliqué : {months} mois ({origin}).\n"
+            + ("\n".join(lines) or "Aucun contenu à signaler."))
 
 
 @tool(args_schema=S.CompareSourcesArgs)

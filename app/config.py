@@ -49,6 +49,9 @@ CRM_FILE = DATA_DIR / "crm" / "demandes.json"
 
 # Date de référence pour l'audit de fraîcheur (par défaut : aujourd'hui)
 TODAY = date.fromisoformat(os.getenv("TODAY") or date.today().isoformat())
+# Politique éditoriale : un contenu non mis à jour depuis ce nombre de mois est signalé comme obsolète, sauf si le
+# contributeur demande un autre seuil dans sa question
+STALE_MONTHS = int(os.getenv("STALE_MONTHS") or 12)
 
 # Traçabilité Langfuse (optionnelle : sans clés, désactivée). Voir app/tracing.py.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")

@@ -88,7 +88,9 @@ class RequestStatusArgs(BaseModel):
 
 
 class StaleContentArgs(BaseModel):
-    months: int = Field(12, ge=1, le=120, description="Ancienneté minimale, en mois.")
+    months: int | None = Field(None, ge=1, le=120, description=(
+        "Ancienneté minimale, en mois. Seulement si l'utilisateur donne une durée ; sinon, ne pas renseigner : "
+        "le seuil de la politique éditoriale du site s'applique."))
 
 
 class CompareSourcesArgs(BaseModel):
