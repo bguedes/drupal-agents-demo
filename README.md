@@ -316,7 +316,11 @@ docker compose exec api python -m app.cli --editorial    # copilote éditorial (
 6. « Quelle est la recette de la tarte tatin ? » : question écartée par le routeur.
 
 **Copilote éditorial** (ligne de commande, qui affiche aussi la trace des agents)
-7. « Quels contenus du site sont obsolètes ou mal référencés ? »
+7. « Quels contenus du site sont obsolètes ou mal référencés ? » : `list_stale_content` applique le seuil de la
+   politique éditoriale (12 mois, `STALE_MONTHS` dans `.env`), que la réponse rappelle. Puis « Et ceux qui n'ont pas
+   été mis à jour depuis plus de 2 ans ? » : le seuil passe à 24 mois, signalé comme demandé. Si le modèle choisit
+   lui-même une durée que la question ne donne pas (6 mois, constaté avec Qwen), la trace affiche le garde-fou
+   `filtre_non_demande : months=6` et c'est la politique du site qui s'applique.
 8. « Vérifie la cohérence des tarifs de la cantine sur le site » : il trouve la contradiction et indique la correction.
 9. « Les tarifs du conservatoire et de la carte résident sont-ils cohérents ? » : deux autres contradictions, dont
    un changement de tarif à venir.
@@ -424,6 +428,9 @@ L'architecture suit quatre principes :
     les messages de l'usager. Une adresse devinée par le modèle (« ana.lopez » devenu « ana.lopez@exemple.com »)
     est refusée : la demande n'est pas créée et le modèle doit redemander l'adresse ; s'il en invente encore une,
     le harness pose lui-même la question ;
+  - **filtre non demandé** : un filtre de `search_site` (type de contenu, service, date) ou un seuil d'ancienneté de
+    `list_stale_content` que la question ne justifie pas est retiré avant l'appel. Les paramètres métier viennent de
+    l'usager ou de la politique éditoriale du site, pas du modèle ;
   - **routage de secours** : si la sortie structurée du routeur est inexploitable, des règles choisissent la route.
 - **Le modèle est interchangeable.** Le code parle l'API compatible OpenAI : LM Studio en local, ou en production
   vLLM, un hébergement en France ou l'API Mistral, en changeant l'adresse dans `.env` :
