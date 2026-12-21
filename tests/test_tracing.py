@@ -13,6 +13,7 @@ from langfuse import Langfuse
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app import config, tracing
+from app.graph import GUARDRAIL_LINKS, GUARDRAIL_NEWER
 
 
 @pytest.fixture
@@ -72,6 +73,22 @@ def test_turn_trace_carries_session_user_route_and_guardrails(langfuse_memory):
     assert {"citoyen", "info", "garde-fou:recherche_de_repli"} <= set(tags)
     assert json.loads(attrs["langfuse.trace.metadata.route"]) == "info"  # SDK v5 : valeurs sérialisées en JSON
     assert json.loads(attrs["langfuse.observation.output"]) == {"reponse": "Mme Hélène Marchal."}
+
+
+@pytest.mark.parametrize("guardrails, level", [
+    ([], "DEFAULT"),
+    ([GUARDRAIL_NEWER], "DEFAULT"),  # complément de recherche : le modèle n'est pas en cause
+    ([GUARDRAIL_LINKS], "WARNING"),
+    ([GUARDRAIL_NEWER, GUARDRAIL_LINKS], "WARNING"),
+])
+def test_warning_level_only_when_a_guardrail_corrects_the_model(langfuse_memory, guardrails, level):
+    lf, exporter = langfuse_memory
+    with tracing.trace_turn("q", "citoyen", "t") as turn:
+        turn.guardrails = guardrails
+    lf.flush()
+    root = next(s for s in exporter.get_finished_spans() if s.name == "assistant-citoyen")
+    assert root.attributes["langfuse.observation.level"] == level
+    assert {f"garde-fou:{g}" for g in guardrails} <= set(root.attributes["langfuse.trace.tags"])
 
 
 def test_error_is_flagged_on_trace_and_reraised(langfuse_memory):

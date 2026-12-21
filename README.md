@@ -269,7 +269,7 @@ leurs prompts et leurs jetons, outils avec leurs arguments et résultats.
 | Session | identifiant de conversation (`thread_id`) : les tours d'un même échange sont regroupés |
 | User | mode : `citoyen` ou `editorial` |
 | Tags | mode, route choisie (`info`, `demarche`, `hors_sujet`), garde-fous déclenchés (`garde-fou:recherche_de_repli`) |
-| Metadata | route et garde-fous ; une trace avec garde-fou est marquée `WARNING` |
+| Metadata | route et garde-fous ; une trace avec garde-fou est marquée `WARNING`, sauf `actualite_plus_recente` seul (complément de recherche, pas une correction) |
 | Score `retour-usager` | 👍 = 1, 👎 = 0 : boutons sous chaque réponse du site public |
 
 **Langfuse fait partie de la démo** : `docker compose up` le lance avec le reste (`docker/langfuse/compose.yml`,
@@ -287,7 +287,8 @@ adapté du compose officiel). Rien à configurer dans l'interface :
   ou sans clés, la démo fonctionne comme avant. Pour un Langfuse extérieur : `DOCKER_LANGFUSE_BASE_URL` dans `.env`.
 
 Pour retrouver les tours à garde-fou : **Tracing**, filtres « Is Root Observation = True » et
-« Trace Tags = garde-fou:recherche_de_repli » (Langfuse v4 range les tags par observation), ou le niveau `WARNING`.
+« Trace Tags = garde-fou:recherche_de_repli » (Langfuse v4 range les tags par observation), ou le niveau `WARNING`
+(sauf `actualite_plus_recente`, visible par son tag seulement).
 
 SDK Langfuse **v5** : il exige un serveur Langfuse 4.59 ou plus récent et Python 3.11 ou plus. Les valeurs de métadonnées sont envoyées encodées en JSON.
 Les tests n'envoient jamais rien à Langfuse (`tests/conftest.py` vide les clés).

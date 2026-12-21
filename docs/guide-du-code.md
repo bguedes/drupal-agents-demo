@@ -377,7 +377,8 @@ faux. Un test échoue tant que les fichiers générés ne sont pas à jour.
 ## 7. Le harness : garde-fous déterministes
 
 Le modèle se trompe de façon prévisible. Chaque erreur observée en réel a reçu un garde-fou en code, testé, et
-visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et niveau `WARNING` dans Langfuse).
+visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et niveau `WARNING` dans Langfuse ;
+`actualite_plus_recente`, simple complément de recherche, n'a que le tag).
 
 | Garde-fou | Agent | Erreur du modèle | Réaction du harness |
 |---|---|---|---|
@@ -597,7 +598,7 @@ Un tour égale une trace :
 | user | mode (citoyen ou éditorial) |
 | tags | mode, route choisie, `garde-fou:<nom>` pour chaque garde-fou déclenché |
 | metadata | route et garde-fous |
-| niveau | `WARNING` si un garde-fou s'est déclenché, `ERROR` si le tour a échoué |
+| niveau | `WARNING` si un garde-fou s'est déclenché (sauf `actualite_plus_recente` seul), `ERROR` si le tour a échoué |
 | enfants | nœuds LangGraph, appels au LLM (prompt, outils proposés, réponse, jetons), outils |
 | score | `retour-usager`, booléen, depuis le bouton 👍 / 👎 |
 

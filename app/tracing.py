@@ -29,6 +29,9 @@ log = logging.getLogger("valmont.tracing")
 TRACE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 FEEDBACK_SCORE = "retour-usager"
 MAX_COMMENT_CHARS = 500
+# Garde-fous qui complètent une recherche sans corriger le modèle : tag et métadonnées, mais pas de niveau WARNING.
+# Nom défini par graph.GUARDRAIL_NEWER (graph importe ce module : pas d'import dans l'autre sens).
+INFO_GUARDRAILS = frozenset({"actualite_plus_recente"})
 
 
 @dataclass
@@ -126,7 +129,7 @@ def _record(span, turn: TurnTrace, mode: str, propagate_attributes, failed: bool
             span.update(metadata=metadata)
         else:
             span.update(output={"reponse": turn.answer}, metadata=metadata,
-                        level="WARNING" if turn.guardrails else "DEFAULT")
+                        level="WARNING" if set(turn.guardrails) - INFO_GUARDRAILS else "DEFAULT")
     except Exception:
         log.warning("Langfuse : métadonnées de fin de tour non enregistrées", exc_info=True)
 
