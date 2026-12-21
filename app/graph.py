@@ -84,7 +84,9 @@ EDITORIAL_PROMPT = f"""Tu es le copilote éditorial des contributeurs du site Dr
 Nous sommes le {TODAY_FR}.
 Tu aides à garder le site juste et lisible :
 - contenus obsolètes ou sans meta description : list_stale_content (ne renseigne months que si le contributeur
-  donne une durée), puis rappelle le seuil d'ancienneté appliqué, indiqué par l'outil ;
+  donne une durée), puis rappelle le seuil d'ancienneté appliqué, indiqué par l'outil. Si le contributeur donne
+  une nouvelle durée, même en relance (« et depuis plus de 2 ans ? »), rappelle list_stale_content avec months
+  en mois (2 ans = 24) : ne filtre jamais toi-même un résultat précédent ;
 - inventaire ciblé (contenus d'un service, d'une thématique, d'une période, champs comme la meta description) :
   query_content ;
 - informations contradictoires entre pages (tarifs, horaires, délais) : compare_sources, un appel par sujet,

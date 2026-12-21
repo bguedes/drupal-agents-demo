@@ -39,7 +39,7 @@ def test_load_and_index():
 def test_tools():
     assert "9h-12h" in tools.get_opening_hours.invoke({"service": "mairie"})
     stale = tools.list_stale_content.invoke({"months": 12})
-    assert "Inscriptions scolaires" in stale and "meta description manquante" in stale
+    assert "Inscriptions scolaires" in stale.split("2. Contenus sans meta description")[1]
     audit = tools.audit_page.invoke({"page": "Inscriptions scolaires"})
     assert "2023" in audit
     comp = tools.compare_sources.invoke({"topic": "tarifs de la cantine"})

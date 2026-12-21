@@ -41,7 +41,21 @@ def test_tool_applies_and_states_editorial_policy(monkeypatch):
     assert default == tools.list_stale_content.invoke({"months": 12})
     asked = tools.list_stale_content.invoke({"months": 120})
     assert asked.startswith("Seuil d'ancienneté appliqué : 120 mois (demandé).")
-    assert "non mis à jour depuis" not in asked  # seules les meta descriptions manquantes restent
+    assert "1. Contenus non mis à jour depuis plus de 120 mois (0) :\nAucun." in asked
+    assert "Inscriptions scolaires" in asked.split("2. Contenus sans meta description")[1]  # section 2 inchangée
+
+
+def test_stale_and_missing_meta_are_two_separate_sections(monkeypatch):
+    """Constaté avec Gemma 4 sur « depuis plus de 2 ans » : une liste unique mêlant les deux constats lui faisait
+    présenter les contenus sans meta description comme des contenus anciens."""
+    monkeypatch.setattr(config, "STALE_MONTHS", 12)
+    result = tools.list_stale_content.invoke({"months": 24})
+    stale, no_meta = result.split("2. Contenus sans meta description")
+    assert "1. Contenus non mis à jour depuis plus de 24 mois" in stale
+    assert "Conclure un PACS" in stale and "meta description" not in stale.split("\n\n", 1)[1]
+    # une actualité récente sans meta description n'est que dans la section 2
+    assert "carte résident au 1er janvier 2027" not in stale and "carte résident au 1er janvier 2027" in no_meta
+    assert "mois" not in no_meta.split(":", 1)[1].split("La section 2")[0]  # aucune ancienneté dans la section 2
 
 
 class InventsThresholdLLM:
@@ -70,3 +84,10 @@ def test_invented_threshold_is_removed_and_policy_applies(monkeypatch):
     assert "12 mois (politique éditoriale du site)" in result.answer
     events = [e for m in seen for name, e in chat_stream.step_events("agent_editorial", m) if name == "guardrail"]
     assert events[0].name == "filtre_non_demande" and events[0].details == ["months=6"]
+
+
+def test_editorial_prompt_asks_to_call_again_for_a_new_duration():
+    """Constaté avec Gemma 4 : sur la relance « et depuis plus de 2 ans ? », il filtrait lui-même la liste du tour
+    précédent au lieu de rappeler l'outil avec months=24."""
+    assert "ne filtre jamais toi-même un résultat précédent" in G.EDITORIAL_PROMPT
+    assert "2 ans = 24" in G.EDITORIAL_PROMPT

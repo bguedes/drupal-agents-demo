@@ -357,22 +357,24 @@ def get_request_status(request_number: str) -> str:
 @tool(args_schema=S.StaleContentArgs)
 def list_stale_content(months: int | None = None) -> str:
     """Liste les contenus du site non mis à jour depuis plus de `months` mois (par défaut, le seuil de la
-    politique éditoriale), ainsi que les pages sans meta description (SEO)."""
+    politique éditoriale), puis, dans une section à part, les contenus sans meta description (SEO)."""
     months = months or config.STALE_MONTHS
-    lines = []
+    stale, no_meta = [], []
     for n in sorted(_nodes(), key=lambda n: n.changed):
-        age = (config.TODAY - n.changed).days // 30
-        issues = []
-        if age >= months:
-            issues.append(f"non mis à jour depuis {age} mois")
+        label = f"- {n.title} ({index.TYPE_LABELS[n.bundle]}, {n.url}"
+        if (age := (config.TODAY - n.changed).days // 30) >= months:
+            stale.append(f"{label}, modifié le {n.changed}) : {age} mois")
         if n.meta_description is not None and not n.meta_description.strip():
-            issues.append("meta description manquante")
-        if issues:
-            lines.append(f"- {n.title} ({index.TYPE_LABELS[n.bundle]}, {n.url}, modifié le {n.changed}) : "
-                         + ", ".join(issues))
+            no_meta.append(f"{label})")
+    # Deux sections séparées par le code : avec une seule liste mêlant les deux constats, Gemma 4 présentait les
+    # contenus sans meta description comme « non mis à jour depuis plus de 24 mois mais absents de la liste »
     origin = "demandé" if months != config.STALE_MONTHS else "politique éditoriale du site"
-    return (f"Seuil d'ancienneté appliqué : {months} mois ({origin}).\n"
-            + ("\n".join(lines) or "Aucun contenu à signaler."))
+    return (f"Seuil d'ancienneté appliqué : {months} mois ({origin}).\n\n"
+            f"1. Contenus non mis à jour depuis plus de {months} mois ({len(stale)}) :\n"
+            + ("\n".join(stale) or "Aucun.")
+            + f"\n\n2. Contenus sans meta description, quelle que soit leur date de mise à jour ({len(no_meta)}) :\n"
+            + ("\n".join(no_meta) or "Aucun.")
+            + "\n\nLa section 2 ne dépend pas du seuil : ne la présente pas comme une liste de contenus anciens.")
 
 
 @tool(args_schema=S.CompareSourcesArgs)
