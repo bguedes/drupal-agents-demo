@@ -315,6 +315,34 @@ Pour retrouver les tours à garde-fou : **Tracing**, filtres « Is Root Observat
 SDK Langfuse **v5** : il exige un serveur Langfuse 4.59 ou plus récent et Python 3.11 ou plus. Les valeurs de métadonnées sont envoyées encodées en JSON.
 Les tests n'envoient jamais rien à Langfuse (`tests/conftest.py` vide les clés).
 
+### Même question, deux traces différentes
+
+Poser deux fois la même question **dans la même conversation** ne donne pas la même trace. Exemple constaté avec
+« Combien coûte la cantine pour un quotient familial de 1 500 euros ? » :
+
+| | 1re fois (sans `WARNING`) | 2e fois, même conversation (`WARNING`) |
+|---|---|---|
+| Historique | vide | la question et la réponse précédentes |
+| 1er appel au modèle | demande `search_site` | recopie sa réponse précédente, sans appeler d'outil |
+| Qui lance la recherche | le modèle, via le nœud `outils_info` | le harness, dans le nœud `agent_info` |
+| Garde-fous | `actualite_plus_recente` | `recherche_de_repli` et `actualite_plus_recente` |
+| Arbre de la trace | `agent_info` → `outils_info` → `agent_info` | un seul `agent_info` (modèle, `search_site`, modèle) |
+| Réponse finale | 3,80 euros (tranche C) | identique |
+
+- **Pourquoi le `WARNING`** : `recherche_de_repli` se déclenche quand le modèle s'apprête à répondre sans avoir
+  cherché sur le site **pendant ce tour** (`_needs_fallback_search`, `app/graph.py`) : les recherches des tours
+  précédents ne comptent pas. Ce garde-fou corrige le modèle, la trace passe donc en `WARNING`.
+  `actualite_plus_recente` ne fait que compléter une recherche : il ne déclenche pas de `WARNING` à lui seul.
+- **Pourquoi l'arbre diffère** : le harness appelle `search_site` à l'intérieur du nœud `agent_info`, puis relance
+  le modèle, sans passer par `outils_info`. Le tour est aussi plus long, car le premier appel au modèle traite un
+  contexte plus long et sa réponse est ensuite refaite.
+- **Ce n'est pas une erreur** : la réponse est revérifiée sur le site au lieu d'être reprise de l'historique.
+
+Pour comparer deux exécutions, cliquer sur **Recommencer** dans l'assistant entre les deux, ou ouvrir un nouvel
+onglet : l'identifiant de conversation est gardé dans le `sessionStorage` de l'onglet. Même à température 0, un
+modèle local peut varier légèrement d'une exécution à l'autre. À l'inverse, reposer la question dans la même
+conversation montre `recherche_de_repli` en action.
+
 ### Remettre Langfuse à zéro avant une démonstration
 
 Pour présenter une liste de traces vide, supprimer les conteneurs et les volumes de Langfuse, et eux seuls : Drupal,
