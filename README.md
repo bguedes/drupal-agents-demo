@@ -303,7 +303,8 @@ adapté du compose officiel). Rien à configurer dans l'interface :
   les clés API que l'application utilise (variables `LANGFUSE_INIT_*`).
 - Seule l'interface est exposée (http://localhost:3000) ; les conteneurs de la démo joignent Langfuse par le réseau
   Docker (`http://langfuse-web:3000`). Version figée (`LANGFUSE_VERSION`, 4.101.0 par défaut), télémétrie coupée.
-- Les traces sont des données de démonstration : `docker compose down -v` les efface avec le reste.
+- Les traces sont des données de démonstration : `docker compose down -v` les efface avec le reste. Pour n'effacer
+  qu'elles : [remettre Langfuse à zéro](#remettre-langfuse-à-zéro-avant-une-démonstration).
 - Environ 1,5 Go de mémoire et 30 secondes de démarrage de plus. Le code reste tolérant : si Langfuse ne répond pas,
   ou sans clés, la démo fonctionne comme avant. Pour un Langfuse extérieur : `DOCKER_LANGFUSE_BASE_URL` dans `.env`.
 
@@ -313,6 +314,37 @@ Pour retrouver les tours à garde-fou : **Tracing**, filtres « Is Root Observat
 
 SDK Langfuse **v5** : il exige un serveur Langfuse 4.59 ou plus récent et Python 3.11 ou plus. Les valeurs de métadonnées sont envoyées encodées en JSON.
 Les tests n'envoient jamais rien à Langfuse (`tests/conftest.py` vide les clés).
+
+### Remettre Langfuse à zéro avant une démonstration
+
+Pour présenter une liste de traces vide, supprimer les conteneurs et les volumes de Langfuse, et eux seuls : Drupal,
+l'index et le CRM ne sont pas touchés. **Suppression définitive** des traces, des sessions, des retours 👍 / 👎 et de ce
+qui a été créé à la main dans Langfuse (tableaux de bord, vues, comptes).
+
+```bash
+# 1. Depuis la racine du dépôt : arrêter et supprimer les conteneurs Langfuse
+docker compose rm -sfv langfuse-web langfuse-worker langfuse-clickhouse langfuse-postgres langfuse-minio langfuse-redis
+
+# 2. Supprimer leurs données (irréversible)
+docker volume rm drupal-agents-demo_langfuse_clickhouse drupal-agents-demo_langfuse_clickhouse_logs \
+  drupal-agents-demo_langfuse_postgres drupal-agents-demo_langfuse_minio
+
+# 3. Relancer, puis attendre environ une minute que les services langfuse-* soient « Up »
+docker compose up -d
+docker compose ps
+```
+
+Ne pas utiliser `docker compose down -v`, qui effacerait aussi Drupal, l'index et le CRM. Ne pas changer les clés
+`LANGFUSE_*` de `.env` : Langfuse s'en sert pour recréer le projet et le compte, et l'application pour envoyer ses traces.
+
+- `volume is in use` à l'étape 2 : un conteneur Langfuse existe encore, refaire l'étape 1.
+- `no such volume` : le préfixe est le nom du dossier du dépôt ; voir les noms avec `docker volume ls`.
+- Se reconnecter sur http://localhost:3000 avec `demo@valmont.test` (mot de passe :
+  `grep LANGFUSE_INIT_USER_PASSWORD .env`). En cas d'erreur de session, ouvrir une fenêtre privée.
+- Poser ensuite une question sur le site public pour vérifier qu'une trace arrive, et pour charger les modèles.
+
+Sans rien effacer : filtrer **Tracing** sur une période courte, ou mettre `LANGFUSE_ENVIRONMENT=presentation` dans
+`.env`, relancer `docker compose up -d api`, puis filtrer sur cet environnement.
 
 ## Scénario de démonstration (5 minutes)
 
