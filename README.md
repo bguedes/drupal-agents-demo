@@ -10,6 +10,7 @@ Pour comprendre le code module par module, et la comparaison avec une architectu
 - [Démarrage rapide](#démarrage-rapide)
 - [Étape 1 : préparer le serveur de modèles](#étape-1--préparer-le-serveur-de-modèles) (LM Studio)
 - [Étape 2 : lancer la démo avec Docker Compose](#étape-2--lancer-la-démo-avec-docker-compose)
+- [Le copilote dans le back-office Drupal](#le-copilote-dans-le-back-office-drupal) (module `valmont_copilote`)
 - [Lancer sans Docker](#lancer-sans-docker)
 - [Site public React](#site-public-react) et [API FastAPI](#api-fastapi)
 - [Traçabilité avec Langfuse](#traçabilité-avec-langfuse)
@@ -196,6 +197,9 @@ enregistrée, pas les modifications en cours. L'accès demande la permission « 
 au rôle *Content editor*. Drupal relaie les questions à l'API : le jeton `API_ADMIN_TOKEN` reste côté serveur.
 
 Pour l'ajouter à une démo déjà installée, sans toucher aux contenus : `docker compose up -d --build drupal`.
+
+Configuration, dépannage et installation sur un autre site Drupal :
+[README du module](docker/drupal/modules/valmont_copilote/README.md).
 
 ### Commandes utiles
 

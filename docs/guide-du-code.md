@@ -655,7 +655,7 @@ scripts idempotents sur un Drupal déjà installé, ce qui a servi à ajouter le
 ### Le module Drupal `valmont_copilote`
 
 `docker/drupal/modules/valmont_copilote` est copié dans l'image et activé à chaque démarrage. Il n'écrit jamais dans
-les contenus.
+les contenus. Utilisation et configuration : [README du module](../docker/drupal/modules/valmont_copilote/README.md).
 
 | Fichier | Rôle |
 |---|---|
