@@ -449,7 +449,8 @@
               "donnee_non_sourcee",
               "telephone_corrige",
               "date_corrigee",
-              "bloc_outil_retire"
+              "bloc_outil_retire",
+              "lien_repare"
             ],
             "title": "Name",
             "type": "string"

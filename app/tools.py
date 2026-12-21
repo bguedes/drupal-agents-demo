@@ -10,6 +10,7 @@ import threading
 import unicodedata
 from datetime import datetime
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from langchain_core.tools import tool
 from pydantic import TypeAdapter, ValidationError
@@ -57,6 +58,34 @@ def _find_node(ref: str) -> Node | None:
 
 def known_urls() -> set[str]:
     return {n.url.rstrip("/") for n in _nodes()} | {config.SITE_URL.rstrip("/")}
+
+
+def _url_path(url: str) -> str:
+    return urlsplit(url).path.rstrip("/")
+
+
+def repair_links(text: str) -> tuple[str, list[str]]:
+    """Répare les liens abîmés par le modèle : une URL inconnue dont le chemin (« /faq/delai-passeport »)
+    correspond à une seule page réelle du site est remplacée par l'URL de cette page. Le reste est laissé à
+    sanitize_links, qui retire les liens inconnus. Constaté avec Gemma 4 sur une liste de 21 contenus :
+    « localhost:8081 » recopié en « localhost:801 » à partir de la 3e ligne, 23 liens perdus."""
+    by_path: dict[str, list[str]] = {}
+    for url in known_urls():
+        if path := _url_path(url):
+            by_path.setdefault(path, []).append(url)
+    allowed, repaired = known_urls(), []
+
+    def fix(m):
+        url = m.group(0).rstrip(".,;:!?»")
+        if url.rstrip("/") in allowed:
+            return m.group(0)
+        candidates = by_path.get(_url_path(url), [])
+        if len(candidates) != 1:
+            return m.group(0)
+        repaired.append(f"{url} -> {candidates[0]}")
+        return candidates[0] + m.group(0)[len(url):]
+
+    return re.sub(r"https?://[^\s<>\]()]+", fix, text), repaired
 
 
 def sanitize_links(text: str) -> tuple[str, list[str]]:

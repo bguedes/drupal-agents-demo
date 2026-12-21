@@ -86,7 +86,8 @@ class GuardrailEvent(BaseModel):
     node: str
     name: Literal["recherche_de_repli", "liens_retires", "routage_de_secours", "email_non_fourni", "filtre_non_demande",
                   "actualite_plus_recente", "appel_outil_repare",
-                  "donnee_non_sourcee", "telephone_corrige", "date_corrigee", "bloc_outil_retire"]
+                  "donnee_non_sourcee", "telephone_corrige", "date_corrigee", "bloc_outil_retire",
+                  "lien_repare"]
     details: str | list[str]
 
 

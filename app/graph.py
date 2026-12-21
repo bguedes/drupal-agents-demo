@@ -28,8 +28,8 @@ from . import config, tracing
 from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
 from .tool_schemas import CONTENT_TYPE_ALIASES, tool_argument_error
-from .tools import (NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, sanitize_links, sanitize_phones,
-                    search_site)
+from .tools import (NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
+                    sanitize_phones, search_site)
 
 log = logging.getLogger("valmont.graph")
 
@@ -444,7 +444,11 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
             response = ask(history + extra)
         response = _strip_tool_blocks(response)
         if not response.tool_calls and isinstance(response.content, str):
-            # Garde-fou déterministe : un lien qui ne pointe pas vers un contenu réel du site est retiré
+            # Garde-fou déterministe : un lien abîmé dont le chemin désigne une seule page du site est réparé,
+            # puis un lien qui ne pointe pas vers un contenu réel du site est retiré
+            response.content, repaired = repair_links(response.content)
+            if repaired:
+                response.response_metadata["liens_repares"] = repaired
             response.content, removed = sanitize_links(response.content)
             if removed:
                 response.response_metadata["liens_retires"] = removed
@@ -501,6 +505,7 @@ GUARDRAIL_UNSOURCED = "donnee_non_sourcee"
 GUARDRAIL_PHONE = "telephone_corrige"
 GUARDRAIL_DATE = "date_corrigee"
 GUARDRAIL_BLOCK = "bloc_outil_retire"
+GUARDRAIL_LINK_REPAIRED = "lien_repare"
 
 
 @dataclass(frozen=True)
@@ -529,7 +534,8 @@ def guardrails_of(message) -> list[str]:
         ([GUARDRAIL_UNSOURCED] if meta.get("donnees_non_sourcees") else []) + \
         ([GUARDRAIL_PHONE] if meta.get("telephones_corriges") else []) + \
         ([GUARDRAIL_DATE] if meta.get("dates_corrigees") else []) + \
-        ([GUARDRAIL_BLOCK] if meta.get("blocs_outil_retires") else [])
+        ([GUARDRAIL_BLOCK] if meta.get("blocs_outil_retires") else []) + \
+        ([GUARDRAIL_LINK_REPAIRED] if meta.get("liens_repares") else [])
 
 
 @dataclass(frozen=True)

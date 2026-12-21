@@ -12,7 +12,8 @@
                                                       email_non_fourni, filtre_non_demande,
                                                       actualite_plus_recente, appel_outil_repare,
                                                       donnee_non_sourcee, telephone_corrige,
-                                                      date_corrigee, bloc_outil_retire)
+                                                      date_corrigee, bloc_outil_retire,
+                                                      lien_repare)
   answer       {answer, thread_id, trace_id, trace_url}   réponse finale
   error        {message}                              échec (message générique, détails dans les journaux)
 
@@ -53,7 +54,8 @@ GUARDRAIL_DETAILS = {
 GUARDRAIL_LISTS = {G.GUARDRAIL_LINKS: "liens_retires", G.GUARDRAIL_FILTER: "filtres_retires",
                    G.GUARDRAIL_NEWER: G.NEWER_NEWS, G.GUARDRAIL_UNSOURCED: "donnees_non_sourcees",
                    G.GUARDRAIL_PHONE: "telephones_corriges", G.GUARDRAIL_DATE: "dates_corrigees",
-                   G.GUARDRAIL_BLOCK: "blocs_outil_retires"}
+                   G.GUARDRAIL_BLOCK: "blocs_outil_retires",
+                   G.GUARDRAIL_LINK_REPAIRED: "liens_repares"}
 
 
 def sse(event: str, data: BaseModel) -> str:

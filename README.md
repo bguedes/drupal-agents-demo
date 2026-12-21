@@ -246,7 +246,7 @@ facultatif) envoie dans l'ordre :
 | `start` | `thread_id` (créé par le serveur s'il n'est pas fourni), `mode` |
 | `route` | décision du routeur : `info`, `demarche` ou `hors_sujet` |
 | `tool_call` / `tool_result` | outil appelé, avec ses arguments, puis son résultat (tronqué) |
-| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande`, `actualite_plus_recente`, `appel_outil_repare`, `donnee_non_sourcee`, `telephone_corrige`, `date_corrigee` ou `bloc_outil_retire` |
+| `guardrail` | garde-fou du harness déclenché : `recherche_de_repli`, `liens_retires`, `routage_de_secours`, `email_non_fourni`, `filtre_non_demande`, `actualite_plus_recente`, `appel_outil_repare`, `donnee_non_sourcee`, `telephone_corrige`, `date_corrigee`, `bloc_outil_retire` ou `lien_repare` |
 | `answer` | réponse finale, `thread_id`, `trace_id` Langfuse ; `trace_url` pour la console interne seulement |
 | `error` | message générique (le détail est dans les journaux du serveur) |
 
@@ -432,7 +432,8 @@ L'architecture suit quatre principes :
   - **recherche de repli** : si l'agent Info s'apprête à répondre sans avoir lu le texte du site (mauvais outil,
     filtres trop stricts), le code lance lui-même `search_site` avec la question de l'usager, puis lui redonne la main ;
   - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et
-    chaque numéro de téléphone aux numéros du site. Un lien inventé ou abîmé est retiré ; un numéro tronqué est
+    chaque numéro de téléphone aux numéros du site. Un lien abîmé dont le chemin désigne une seule page du site
+    est réparé, un lien inventé est retiré ; un numéro tronqué est
     complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré ;
   - **date de filtre recalculée** : pour « depuis octobre », la date du filtre est calculée par le code (le plus
     récent mois d'octobre passé), pas choisie par le modèle ;

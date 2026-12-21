@@ -163,3 +163,62 @@ def test_month_date_is_corrected_before_the_tool_runs(monkeypatch):
     assert "2025-" not in result.content  # les actualités de 2025 ne sont plus ramenées
     names = [e.name for m in seen for n, e in chat_stream.step_events("agent_info", m) if n == "guardrail"]
     assert "date_corrigee" in names
+
+
+# ---------- lien_repare ----------
+
+def _real(path):
+    return next(u for u in tools.known_urls() if u.endswith(path))
+
+
+def test_damaged_host_is_repaired_from_the_path():
+    """Constaté avec Gemma 4 : « localhost:8081 » recopié en « localhost:801 » dans une longue liste."""
+    real = _real("/faq/delai-passeport")
+    out, repaired = tools.repair_links("Passeport (FAQ, http://localhost:801/faq/delai-passeport) : 35 mois")
+    assert out == f"Passeport (FAQ, {real}) : 35 mois" and repaired == [f"http://localhost:801/faq/delai-passeport -> {real}"]
+
+
+def test_markdown_target_and_trailing_slash_are_repaired():
+    real = _real("/sport/piscine")
+    out, repaired = tools.repair_links("[Piscine](http://exemple.test/sport/piscine/).")
+    assert out == f"[Piscine]({real})." and len(repaired) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Voir http://localhost:801/faq/page-inventee.",  # chemin inconnu : laissé au retrait
+    "Voir http://localhost:801/ pour le site.",       # pas de chemin : rien à deviner
+])
+def test_unknown_path_is_not_repaired(text):
+    assert tools.repair_links(text) == (text, [])
+
+
+def test_valid_links_are_untouched():
+    real = _real("/demarches/pacs")
+    assert tools.repair_links(f"[PACS]({real}) et {real}.") == (f"[PACS]({real}) et {real}.", [])
+
+
+class DamagedHostLLM:
+    """Copilote simulé : liste les contenus en abîmant l'hôte de la 2e URL et en inventant la 3e."""
+
+    def bind(self, **_):
+        return self
+
+    def bind_tools(self, _tools):
+        return self
+
+    def invoke(self, messages):
+        if isinstance(messages[-1], ToolMessage):
+            return AIMessage(f"- PACS ({_real('/demarches/pacs')})\n- Passeport (http://localhost:801/faq/delai-passeport)\n"
+                             "- Inventé (http://localhost:801/faq/inventee)")
+        return AIMessage("", tool_calls=[{"name": "list_stale_content", "id": "l1", "args": {}}])
+
+
+def test_editorial_answer_links_are_repaired_then_checked(monkeypatch):
+    monkeypatch.setattr(G, "llm", lambda: DamagedHostLLM())
+    seen = []
+    result = G.run_turn_traced(G.build_graph(), "Quels contenus sont obsolètes ?", "editorial", "liens",
+                               on_event=lambda n, i: seen.append(i))
+    assert _real("/faq/delai-passeport") in result.answer and "localhost:801" not in result.answer
+    assert "- Inventé" in result.answer and "/faq/inventee" not in result.answer
+    names = [e.name for m in seen for n, e in chat_stream.step_events("agent_editorial", m) if n == "guardrail"]
+    assert "lien_repare" in names and "liens_retires" in names

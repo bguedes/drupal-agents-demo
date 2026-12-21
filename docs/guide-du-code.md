@@ -391,6 +391,7 @@ visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et ni
 | `telephone_corrige` | tous | Cite un numéro de téléphone tronqué ou absent du site | Numéro complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré |
 | `date_corrigee` | tous | Filtre « depuis octobre » sur une mauvaise année (`updated_after`) | Date recalculée : le plus récent mois d'octobre passé |
 | `bloc_outil_retire` | tous | Ajoute à sa réponse un faux bloc `<tool_response>` (données inventées présentées comme un résultat d'outil) | Bloc retiré de la réponse |
+| `lien_repare` | tous | Abîme l'adresse d'un lien réel dans une longue liste (« localhost:801 » au lieu de « localhost:8081 ») | Lien remplacé par la page du site qui a le même chemin, s'il n'y en a qu'une ; sinon retiré par `liens_retires` |
 | `actualite_plus_recente` | `search_site` | (classement) Une page ancienne passe devant l'actualité qui la corrige | L'actualité liée par la taxonomie est ajoutée après la page |
 
 ### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur
