@@ -28,8 +28,8 @@ from . import config, tracing
 from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
 from .tool_schemas import CONTENT_TYPE_ALIASES, tool_argument_error
-from .tools import (NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
-                    sanitize_phones, search_site)
+from .tools import (NEWER_NEWS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
+                    sanitize_phones)
 
 log = logging.getLogger("valmont.graph")
 
@@ -408,8 +408,7 @@ def _strip_tool_blocks(response: AIMessage) -> AIMessage:
     return response
 
 
-def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check: bool = False,
-           source_check: bool = False):
+def _agent(prompt: str, tools: list, email_check: bool = False, source_check: bool = False):
     tool_names = {t.name for t in tools}
 
     def node(state: State) -> dict:
@@ -432,16 +431,6 @@ def _agent(prompt: str, tools: list, fallback_search: bool = False, email_check:
             response = ask(history + extra)
             if _invented_emails(response, state["messages"]) or response.tool_calls:
                 response = AIMessage(EMAIL_QUESTION)
-        if fallback_search and not response.tool_calls and _needs_fallback_search(state["messages"]):
-            # Harness : le modèle allait conclure sans avoir cherché dans le texte du site.
-            # On lance nous-mêmes la recherche avec la question de l'usager, puis on lui redonne la main.
-            question = _turn_messages(state["messages"])[0].content
-            call_id = f"repli_{uuid.uuid4().hex[:8]}"
-            extra = [AIMessage("", tool_calls=[{"name": "search_site", "args": {"query": question}, "id": call_id}],
-                               response_metadata={"repli_harness": True}),
-                     search_site.invoke({"type": "tool_call", "id": call_id, "name": "search_site",
-                                         "args": {"query": question}})]
-            response = ask(history + extra)
         response = _strip_tool_blocks(response)
         if not response.tool_calls and isinstance(response.content, str):
             # Garde-fou déterministe : un lien abîmé dont le chemin désigne une seule page du site est réparé,
@@ -471,11 +460,15 @@ def _needs_tools(state: State) -> str:
     return "tools" if isinstance(last, AIMessage) and last.tool_calls else "end"
 
 
+# Agents construits avec create_agent (prototype, app/harness.py) : leur nœud est un sous-graphe « model <-> tools »
+MIDDLEWARE_AGENTS = {"agent_info"}
+
+
 def build_graph():
+    from .harness import info_agent  # harness importe ce module
     g = StateGraph(State)
     g.add_node("routeur", router)
-    g.add_node("agent_info", _agent(INFO_PROMPT, CITIZEN_INFO_TOOLS, fallback_search=True))
-    g.add_node("outils_info", ToolNode(CITIZEN_INFO_TOOLS, handle_tool_errors=tool_argument_error))
+    g.add_node("agent_info", info_agent())
     g.add_node("agent_demarches", _agent(DEMARCHES_PROMPT, DEMARCHES_TOOLS, email_check=True))
     g.add_node("outils_demarches", ToolNode(DEMARCHES_TOOLS, handle_tool_errors=tool_argument_error))
     g.add_node("agent_editorial", _agent(EDITORIAL_PROMPT, EDITORIAL_TOOLS, source_check=True))
@@ -486,7 +479,8 @@ def build_graph():
                             ["agent_editorial", "routeur"])
     g.add_conditional_edges("routeur", lambda s: {"info": "agent_info", "demarche": "agent_demarches"}
                             .get(s["route"], "hors_sujet"), ["agent_info", "agent_demarches", "hors_sujet"])
-    for name in ("info", "demarches", "editorial"):
+    g.add_edge("agent_info", END)
+    for name in ("demarches", "editorial"):
         g.add_conditional_edges(f"agent_{name}", _needs_tools, {"tools": f"outils_{name}", "end": END})
         g.add_edge(f"outils_{name}", f"agent_{name}")
     g.add_edge("hors_sujet", END)
@@ -544,6 +538,16 @@ class TurnResult:
     trace_id: str | None = None  # trace Langfuse du tour (None si la traçabilité est désactivée)
 
 
+def _step_name(namespace: tuple[str, ...], node: str) -> str | None:
+    """Nom d'étape affiché (SSE, ligne de commande) pour une mise à jour du flux. Dans un agent construit avec
+    create_agent, « model » prend le nom de l'agent et « tools » celui de ses outils, comme dans les autres agents.
+    None pour la sortie complète d'un tel sous-graphe : ses messages ont déjà été vus étape par étape."""
+    if not namespace:
+        return None if node in MIDDLEWARE_AGENTS else node
+    agent = namespace[0].split(":")[0]
+    return agent.replace("agent_", "outils_") if node == "tools" else agent
+
+
 def run_turn_traced(graph, question: str, mode: str, thread_id: str, on_event=None) -> TurnResult:
     """Exécute un tour de conversation, tracé dans Langfuse si activé ;
     on_event(node, message) reçoit chaque étape pour la trace affichée à l'écran."""
@@ -552,9 +556,11 @@ def run_turn_traced(graph, question: str, mode: str, thread_id: str, on_event=No
         if trace.callbacks:
             cfg["callbacks"] = trace.callbacks
         answer = ""
-        for update in graph.stream({"messages": [HumanMessage(question)], "mode": mode}, cfg, stream_mode="updates"):
+        for namespace, update in graph.stream({"messages": [HumanMessage(question)], "mode": mode}, cfg,
+                                              stream_mode="updates", subgraphs=True):
             for node, payload in update.items():
-                if not payload:
+                node = _step_name(namespace, node)
+                if not payload or node is None:
                     continue
                 if "route" in payload:
                     trace.route = payload["route"]

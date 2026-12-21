@@ -110,7 +110,7 @@ class TruncatedPhoneLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -139,7 +139,7 @@ class OldYearLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -203,7 +203,7 @@ class DamagedHostLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):

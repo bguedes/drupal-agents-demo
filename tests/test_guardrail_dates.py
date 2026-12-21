@@ -56,7 +56,7 @@ class InventsDatesLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -84,7 +84,7 @@ class CitizenDateLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
