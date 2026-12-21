@@ -1,0 +1,18 @@
+<?php
+
+/**
+ * @file
+ * Installation du module Copilote éditorial.
+ */
+
+use Drupal\user\Entity\Role;
+
+/**
+ * Implements hook_install().
+ */
+function valmont_copilote_install(bool $is_syncing): void {
+  // Le rôle « Content editor » du profil standard reçoit le droit d'utiliser le copilote.
+  if (!$is_syncing && Role::load('content_editor')) {
+    user_role_grant_permissions('content_editor', ['use valmont copilote']);
+  }
+}

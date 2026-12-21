@@ -1,0 +1,12 @@
+panel:
+  version: 1.0
+  js:
+    js/format.js: {}
+    js/panel.js: {}
+  css:
+    component:
+      css/panel.css: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - core/once

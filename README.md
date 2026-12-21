@@ -180,6 +180,23 @@ autre site Drupal. Ils sont idempotents : quand la démo ajoute des types de con
 (`.demo-ready-v2`) les fait rejouer une fois sur un Drupal déjà installé, sans toucher aux contenus existants
 (`docker compose up -d --build drupal`).
 
+### Le copilote dans le back-office Drupal
+
+Le module `valmont_copilote` (`docker/drupal/modules/`), activé au démarrage du conteneur, met le copilote éditorial
+là où travaillent les contributeurs :
+
+- **Contenu > Copilote éditorial** (http://localhost:8081/admin/content/copilote) : un chat, et la liste des contenus
+  anciens ou sans meta description, calculée par Drupal sans IA ;
+- **Modifier un contenu > Auditer cette page** : l'audit s'ouvre dans un panneau à côté du formulaire. Le bouton
+  « Vérifier la cohérence avec le site » compare la page aux autres contenus ;
+- **Relire le site** : à utiliser après avoir enregistré une correction (équivalent de `./run.sh reindex`).
+
+Le module est en **lecture seule** : aucune de ses routes n'écrit dans les contenus. Il lit la version publiée et
+enregistrée, pas les modifications en cours. L'accès demande la permission « Utiliser le copilote éditorial », donnée
+au rôle *Content editor*. Drupal relaie les questions à l'API : le jeton `API_ADMIN_TOKEN` reste côté serveur.
+
+Pour l'ajouter à une démo déjà installée, sans toucher aux contenus : `docker compose up -d --build drupal`.
+
 ### Commandes utiles
 
 ```bash
@@ -318,7 +335,7 @@ docker compose exec api python -m app.cli --editorial    # copilote éditorial (
    passe par `get_agenda` (événements entre deux dates, avec lieu et source).
 6. « Quelle est la recette de la tarte tatin ? » : question écartée par le routeur.
 
-**Copilote éditorial** (ligne de commande, qui affiche aussi la trace des agents)
+**Copilote éditorial** (dans Drupal, ou en ligne de commande, qui affiche aussi la trace des agents)
 7. « Quels contenus du site sont obsolètes ou mal référencés ? » : `list_stale_content` applique le seuil de la
    politique éditoriale (12 mois, `STALE_MONTHS` dans `.env`), que la réponse rappelle. Puis « Et ceux qui n'ont pas
    été mis à jour depuis plus de 2 ans ? » : le seuil passe à 24 mois, signalé comme demandé. Si le modèle choisit
@@ -372,6 +389,7 @@ quatre appels au LLM. Faire une première question avant la démo pour que les m
 |---|---|---|
 | « Connection refused » ou « Erreur » dans l'interface | Serveur de modèles arrêté | Démarrer le serveur de LM Studio (Developer > Start Server). |
 | Même erreur, uniquement avec Docker | Le serveur n'accepte pas les connexions venant des conteneurs | LM Studio : activer **Serve on Local Network** dans les réglages du serveur. |
+| Réponses lentes, ou « momentanément indisponible » quand deux personnes utilisent les agents | LM Studio décharge Gemma quand il charge le modèle d'embeddings, et inversement | Dans les réglages du serveur de LM Studio, désactiver le déchargement automatique du modèle JIT précédent (`unloadPreviousJITModelOnLoad`) : les deux modèles tiennent ensemble dans 18 Go. |
 | « model not found » | Identifiant de modèle erroné dans `.env` | `curl http://localhost:1234/v1/models` (ou `lms ls`). Puis `docker compose restart api`. |
 | L'agent répond sans appeler d'outil, ou invente | Modèle trop petit, ou contexte trop court | Utiliser Gemma 4 12B. Dans LM Studio, vérifier la longueur de contexte (8192). |
 | Erreur de dimension d'embeddings après un changement de modèle | Index construit avec l'ancien modèle | L'index se reconstruit tout seul au démarrage. Sinon, `./run.sh reindex` ou `docker compose down -v`. |
@@ -709,4 +727,5 @@ Pour repartir de l'historique initial du CRM : `docker compose down -v` (ou supp
 - Respect des droits d'accès (contenus réservés à certains publics).
 - Recherche hybride (vecteurs et mots-clés) via Search API ou Solr, déjà présents sur beaucoup de sites Drupal.
 - Évaluation automatique (jeu de questions de référence, RAGAS), à partir des traces Langfuse notées 👎.
-- Intégration du copilote dans l'interface d'édition de Drupal, et vrai connecteur CRM (Salesforce, HubSpot).
+- Copilote Drupal : créer un brouillon (révision non publiée) à partir d'une proposition, validé par un humain.
+- Vrai connecteur CRM (Salesforce, HubSpot).

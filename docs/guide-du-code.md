@@ -652,6 +652,22 @@ puis `setup.php` (types de contenu et champs, idempotent), puis `import.php` (co
 fichier témoin versionné (`.demo-ready-v2`) indique que la configuration est faite. Changer sa version rejoue les
 scripts idempotents sur un Drupal déjà installé, ce qui a servi à ajouter les types `evenement` et `publication`.
 
+### Le module Drupal `valmont_copilote`
+
+`docker/drupal/modules/valmont_copilote` est copié dans l'image et activé à chaque démarrage. Il n'écrit jamais dans
+les contenus.
+
+| Fichier | Rôle |
+|---|---|
+| `src/CopiloteClient.php` | Appelle l'API avec le jeton interne, en imposant le mode éditorial |
+| `src/Controller/CopiloteController.php` | Tableau de bord, audit d'une page, relais du flux SSE |
+| `src/ContentReview.php` | Contenus à revoir, avec les règles de `list_stale_content`, sans LLM |
+| `src/Hook/CopiloteHooks.php` | Bouton « Auditer cette page » du formulaire d'édition |
+| `js/format.js`, `js/panel.js` | Lecture du SSE et du Markdown (jamais convertis en HTML), affichage |
+
+Le navigateur ne parle qu'à Drupal, qui vérifie la permission et le jeton CSRF avant de relayer. L'audit ne transmet
+que l'identifiant du contenu : c'est Drupal qui écrit la question, après avoir vérifié l'accès.
+
 Au démarrage, l'API attend que Drupal réponde (`python -m app.index --wait 900`), construit l'index, puis lance
 uvicorn.
 
@@ -675,6 +691,8 @@ Le LLM est simulé par de petites classes qui implémentent `bind`, `bind_tools`
 route, un appel d'outil, une réponse), `GivesUpLLM` (répond sans outil, pour tester la recherche de repli),
 `SelfCorrectingLLM` (se trompe d'arguments puis corrige), `EmailLLM`. On teste ainsi le comportement du harness
 face à une erreur précise du modèle, ce qu'un vrai modèle ne permet pas de reproduire à coup sûr.
+
+Module Drupal : `node --test docker/drupal/tests/*.mjs` (flux SSE, Markdown, liens dangereux).
 
 Côté site : `npx tsc -b` et `npx vitest run` (lecture du SSE, appels à l'API, libellés d'état).
 

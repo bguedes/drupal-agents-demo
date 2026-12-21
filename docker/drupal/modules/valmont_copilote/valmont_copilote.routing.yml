@@ -1,0 +1,41 @@
+valmont_copilote.dashboard:
+  path: '/admin/content/copilote'
+  defaults:
+    _controller: '\Drupal\valmont_copilote\Controller\CopiloteController::dashboard'
+    _title: 'Copilote éditorial'
+  requirements:
+    _permission: 'use valmont copilote'
+
+valmont_copilote.audit:
+  path: '/node/{node}/copilote'
+  defaults:
+    _controller: '\Drupal\valmont_copilote\Controller\CopiloteController::audit'
+    _title: 'Copilote éditorial'
+  requirements:
+    _permission: 'use valmont copilote'
+    _entity_access: 'node.view'
+    node: \d+
+  options:
+    _admin_route: TRUE
+    parameters:
+      node:
+        type: entity:node
+
+# Relais vers l'API des agents : jeton CSRF obligatoire, le jeton de l'API reste côté serveur.
+valmont_copilote.chat:
+  path: '/admin/content/copilote/chat'
+  defaults:
+    _controller: '\Drupal\valmont_copilote\Controller\CopiloteController::chat'
+  methods: [POST]
+  requirements:
+    _permission: 'use valmont copilote'
+    _csrf_request_header_token: 'TRUE'
+
+valmont_copilote.refresh:
+  path: '/admin/content/copilote/relire'
+  defaults:
+    _controller: '\Drupal\valmont_copilote\Controller\CopiloteController::refresh'
+  methods: [POST]
+  requirements:
+    _permission: 'use valmont copilote'
+    _csrf_request_header_token: 'TRUE'

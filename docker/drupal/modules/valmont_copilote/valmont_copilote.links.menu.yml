@@ -1,0 +1,5 @@
+valmont_copilote.dashboard:
+  title: 'Copilote éditorial'
+  description: 'Contenus à revoir et chat avec le copilote.'
+  route_name: valmont_copilote.dashboard
+  parent: system.admin_content

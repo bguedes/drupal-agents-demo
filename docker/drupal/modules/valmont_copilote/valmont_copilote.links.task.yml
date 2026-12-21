@@ -1,0 +1,11 @@
+valmont_copilote.dashboard:
+  title: 'Copilote éditorial'
+  route_name: valmont_copilote.dashboard
+  base_route: system.admin_content
+  weight: 50
+
+valmont_copilote.audit:
+  title: 'Copilote'
+  route_name: valmont_copilote.audit
+  base_route: entity.node.canonical
+  weight: 50

@@ -45,6 +45,12 @@ services:
       DRUPAL_DB_USER: drupal
       DRUPAL_DB_PASSWORD: drupal
       DRUPAL_ADMIN_PASSWORD: ${DRUPAL_ADMIN_PASSWORD:-admin}
+      # Module valmont_copilote : Drupal relaie les questions à l'API, le jeton ne va jamais dans le navigateur
+      COPILOTE_API_URL: http://api:8000
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+      # Mêmes règles d'ancienneté que les agents
+      STALE_MONTHS: ${STALE_MONTHS:-12}
+      TODAY: ${TODAY:-}
     ports:
       - "127.0.0.1:8081:80"
     volumes:

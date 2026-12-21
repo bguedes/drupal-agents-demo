@@ -1,0 +1,7 @@
+name: 'Copilote éditorial (Valmont)'
+type: module
+description: "Contenus à revoir, audit d'une page et chat avec le copilote éditorial, en lecture seule."
+package: Valmont
+core_version_requirement: ^11.1
+dependencies:
+  - drupal:node

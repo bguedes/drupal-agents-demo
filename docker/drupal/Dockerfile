@@ -9,6 +9,8 @@ WORKDIR /opt/drupal
 RUN composer require drush/drush --no-interaction --no-progress \
     && ln -sf /opt/drupal/vendor/bin/drush /usr/local/bin/drush
 
+# Module maison : copilote éditorial dans le back-office (activé par entrypoint.sh)
+COPY modules/ /opt/drupal/web/modules/custom/
 COPY setup.php import.php /opt/setup/
 COPY entrypoint.sh /usr/local/bin/demo-entrypoint.sh
 # sed : retire d'éventuelles fins de ligne Windows (CRLF), qui empêcheraient bash de lancer le script

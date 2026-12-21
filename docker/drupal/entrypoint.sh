@@ -48,4 +48,13 @@ else
   echo "[demo] Drupal prêt : http://localhost:8081 (admin / ${ADMIN_PASS})"
 fi
 
+# Copilote éditorial : à chaque démarrage, pour l'ajouter aussi à un Drupal déjà installé et relire son code après une
+# nouvelle version de l'image. Un échec ici n'empêche pas le site de démarrer.
+if drush pm:install valmont_copilote -y && drush cache:rebuild; then
+  echo "[demo] Copilote éditorial : http://localhost:8081/admin/content/copilote"
+else
+  echo "[demo] Copilote éditorial non activé (voir les messages ci-dessus)."
+fi
+chown -R www-data:www-data web/sites/default/files
+
 exec apache2-foreground
