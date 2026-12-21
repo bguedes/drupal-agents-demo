@@ -12,5 +12,5 @@ COPY . .
 EXPOSE 8000 8080
 
 # Attend Drupal (jusqu'à 15 min au premier démarrage), indexe les contenus, puis lance l'API.
-# Si l'indexation échoue (serveur de modèles absent), l'API démarre quand même.
-CMD ["sh", "-c", "python -m app.index --wait 900 || echo 'Indexation reportée (Drupal ou serveur de modèles injoignable) : elle sera relancée à la première question.'; exec uvicorn app.api:app --host 0.0.0.0 --port 8000"]
+# Si l'indexation échoue (serveur de modèles absent), app.index en affiche la cause et l'API démarre quand même.
+CMD ["sh", "-c", "python -m app.index --wait 900 || echo 'Démarrage de l’API sans nouvelle indexation (cause ci-dessus).'; exec uvicorn app.api:app --host 0.0.0.0 --port 8000"]

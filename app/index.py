@@ -123,9 +123,32 @@ def wait_for_drupal(timeout: int) -> None:
     raise TimeoutError(f"Drupal ne répond pas après {timeout} s")
 
 
+def main(argv: list[str]) -> int:
+    """Indexation au démarrage : une panne de Drupal ou du serveur de modèles donne un message clair, sans trace."""
+    import httpx
+    from openai import APIConnectionError
+    try:
+        if "--wait" in argv and config.DRUPAL_BASE_URL:
+            wait_for_drupal(int(argv[argv.index("--wait") + 1]))
+        count = build_index()
+    except APIConnectionError:
+        problem = (f"Serveur de modèles injoignable sur {config.LLM_BASE_URL} : "
+                   "démarrez LM Studio (Developer > Start Server, ou lms server start).")
+    except (TimeoutError, httpx.HTTPError) as exc:
+        problem = f"Drupal injoignable sur {config.DRUPAL_BASE_URL} : {exc}"
+    else:
+        where = "PostgreSQL (pgvector)" if config.VECTOR_DB_URL else "la mémoire du processus"
+        print(f"{count} extraits indexés dans {where}")
+        return 0
+    # search() ne reconstruit l'index que s'il est absent ou périmé (modèle ou métadonnées)
+    if store().stored_key() == _index_key():
+        outcome = "L'index précédent est conservé. Pour prendre en compte les contenus modifiés : ./run.sh reindex"
+    else:
+        outcome = "L'index sera construit à la première question."
+    print(f"Indexation non faite. {problem}\n{outcome}", flush=True)
+    return 1
+
+
 if __name__ == "__main__":
     import sys
-    if "--wait" in sys.argv and config.DRUPAL_BASE_URL:
-        wait_for_drupal(int(sys.argv[sys.argv.index("--wait") + 1]))
-    where = "PostgreSQL (pgvector)" if config.VECTOR_DB_URL else "la mémoire du processus"
-    print(f"{build_index()} extraits indexés dans {where}")
+    sys.exit(main(sys.argv[1:]))
