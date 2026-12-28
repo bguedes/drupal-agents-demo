@@ -45,6 +45,14 @@ def test_unsourced_dates(monkeypatch, answer, expected):
     assert G._unsourced_dates(answer, TURN) == expected
 
 
+def test_iso_date_of_a_tool_result_is_a_source():
+    """Constaté avec Gemma 4 : « modifié le 2025-12-10 », cité « 10 décembre 2025 », était signalé sans source."""
+    turn = [HumanMessage("Compare les tarifs de la cantine."),
+            ToolMessage("Nouveaux tarifs (Actualité, modifié le 2025-12-10)", tool_call_id="c1")]
+    assert G._unsourced_dates("L'actualité du 10 décembre 2025 annonce une nouvelle grille.", turn) == []
+    assert G._unsourced_dates("L'actualité du 11 décembre 2025.", turn) == ["11 décembre 2025"]
+
+
 def test_tool_call_is_not_checked():
     msg = AIMessage("", tool_calls=[{"name": "audit_page", "id": "a1", "args": {"page": "PACS"}}])
     assert G._flag_unsourced_dates(msg, TURN) is msg

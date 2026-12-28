@@ -25,7 +25,7 @@ from langgraph.graph.message import add_messages
 from pydantic import ValidationError
 
 from . import config, tracing
-from .fr_dates import cited_dates, long_date, without_dates
+from .fr_dates import cited_dates, iso_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
 from .tool_types import CONTENT_TYPE_ALIASES
 from .tools import NEWER_NEWS
@@ -321,7 +321,7 @@ def _unsourced_dates(answer: str, turn: list[AnyMessage]) -> list[str]:
     sources = " ".join(m.content for m in turn if isinstance(m, (HumanMessage, ToolMessage))
                        and isinstance(m.content, str)) + f" {TODAY_FR}"
     text = PLACEHOLDER.sub(" ", answer)
-    known_dates = cited_dates(sources)
+    known_dates = cited_dates(sources) | iso_dates(sources)
     known_years = set(re.findall(r"\b20\d\d\b", sources))
     dates = sorted(d for d in cited_dates(text) if d not in known_dates)
     covered = {str(d.year) for d in dates}
