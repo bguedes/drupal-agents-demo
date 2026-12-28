@@ -27,7 +27,8 @@ from pydantic import ValidationError
 from . import config, tracing
 from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
-from .tool_schemas import CONTENT_TYPE_ALIASES, tool_argument_error
+from .tool_errors import tool_argument_error
+from .tool_types import CONTENT_TYPE_ALIASES
 from .tools import (NEWER_NEWS, CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
                     sanitize_phones, search_site)
 

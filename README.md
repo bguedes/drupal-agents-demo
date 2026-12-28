@@ -659,7 +659,9 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | `app/index.py` | Découpage, embeddings, recherche avec filtres. |
 | `app/vector_store.py` | Stockage des extraits : PostgreSQL + pgvector, ou en mémoire pour les tests. |
 | `app/tools.py` | Outils des agents (voir [Conception des outils](#conception-des-outils)). |
-| `app/tool_schemas.py` | Schémas Pydantic des arguments des outils et message d'erreur renvoyé au modèle. |
+| `app/tool_schemas.py` | Schémas Pydantic des arguments des outils, un par outil. |
+| `app/tool_types.py` | Types réutilisables de ces schémas : formats (date, e-mail, numéro) et normalisation des variantes. |
+| `app/tool_errors.py` | Message en français renvoyé au modèle quand ses arguments sont refusés. |
 | `app/schemas.py` | Formats d'échange : décision du routeur, demande du CRM, événements SSE. |
 | `scripts/export_openapi.py`, `scripts/openapi_ts.py` | Description OpenAPI de l'API et génération des types TypeScript du site. |
 | `app/graph.py` | Graphe LangGraph : routeur, agents, boucles d'outils, prompts, mémoire. |
@@ -710,7 +712,7 @@ Chaque échange qui traverse une frontière a un modèle Pydantic, défini une s
 | Échange | Modèle | Ce que ça garantit |
 |---|---|---|
 | Décision du routeur | `RouteDecision` (`app/schemas.py`) | Le schéma est envoyé au serveur de modèles (`response_format` de l'API OpenAI), qui contraint la sortie : l'une des trois routes, rien d'autre. Si la sortie reste inexploitable, des règles choisissent la route et le garde-fou `routage_de_secours` apparaît dans la trace. |
-| Arguments des outils | `app/tool_schemas.py` | Valeurs possibles (catégories du CRM, types de contenu) et formats (dates, e-mail, numéro de demande) visibles par le LLM dans la description de l'outil. Un argument invalide est refusé avant l'exécution : le modèle reçoit un message en français et corrige son appel. Les variantes courantes (« Actualités », « État civil ») sont ramenées aux valeurs attendues. |
+| Arguments des outils | `app/tool_schemas.py` (types : `app/tool_types.py`, erreurs : `app/tool_errors.py`) | Valeurs possibles (catégories du CRM, types de contenu) et formats (dates, e-mail, numéro de demande) visibles par le LLM dans la description de l'outil. Un argument invalide est refusé avant l'exécution : le modèle reçoit un message en français et corrige son appel. Les variantes courantes (« Actualités », « État civil ») sont ramenées aux valeurs attendues. |
 | Demandes du CRM | `Demande` | Chaque lecture et écriture du fichier est validée ; un fichier abîmé arrête l'outil au lieu d'être écrasé. |
 | API et événements SSE | modèles de `app/api.py` et `app/schemas.py` | Publiés dans `/openapi.json`. Les types TypeScript du site en sont générés (`frontend/src/api/schema.gen.ts`). |
 
