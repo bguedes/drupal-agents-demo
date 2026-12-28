@@ -67,7 +67,7 @@ Les principes de conception se lisent partout dans le code :
 
 | Ordre | Fichier | Pourquoi à ce moment |
 |---|---|---|
-| 1 | `app/graph.py` | Le cœur : état, routeur, boucle agent, garde-fous, exécution d'un tour. |
+| 1 | `app/graph.py`, `app/harness.py`, `app/guardrails.py` | Le cœur : état, routeur, exécution d'un tour ; agents et middlewares ; règles des garde-fous. |
 | 2 | `app/tools.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
 | 3 | `app/tool_schemas.py`, `app/schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE. Détails : `app/tool_types.py`, `app/tool_errors.py`. |
 | 4 | `app/index.py` | Le découpage et la recherche sémantique filtrée. |
@@ -183,7 +183,7 @@ flowchart TD
 - **La mémoire** est un `MemorySaver`. L'identifiant de fil vaut `f"{mode}-{thread_id}"` : une conversation
   citoyenne et une conversation éditoriale ne partagent jamais leur historique. `recursion_limit` vaut 20, ce qui
   borne une boucle d'outils qui ne finirait pas.
-- **La fenêtre de contexte** est gérée par `_recent` : les 14 derniers messages, sans commencer par un
+- **La fenêtre de contexte** est gérée par `recent_messages` : les 14 derniers messages, sans commencer par un
   `ToolMessage` orphelin (un résultat d'outil sans l'appel qui le précède ferait rejeter la requête par l'API
   OpenAI).
 
@@ -216,7 +216,7 @@ graphe. Il devient un repli visible.
 
 `_agent(prompt, tools, fallback_search=False, email_check=False)` fabrique le nœud. Son déroulé :
 
-1. `llm().bind_tools(tools)` puis `invoke([SystemMessage(prompt)] + _recent(messages))`.
+1. `llm().bind_tools(tools)` puis `invoke([SystemMessage(prompt)] + recent_messages(messages))`.
 2. Si `email_check` (agent Démarches) : contrôle de provenance de l'adresse e-mail.
 3. Si `fallback_search` (agent Info) : recherche de repli quand le modèle conclut sans avoir lu le site.
 4. Pour toute réponse finale : retrait des liens inventés.
@@ -408,7 +408,7 @@ en réel avec Qwen2.5 14B, menaient à la réponse périmée :
 
 1. **Le modèle filtre de lui-même** : il appelle `search_site(..., content_type="page")`, alors que le prompt et la
    description de l'outil disent « sans filtre en général » et « seulement si l'usager les demande ». L'actualité
-   est exclue d'office. `_drop_unrequested_filters` compare chaque filtre aux mots de la question (`TYPE_WORDS`,
+   est exclue d'office. `drop_unrequested_filters` compare chaque filtre aux mots de la question (`TYPE_WORDS`,
    noms de service, mots de date) et retire ceux qu'elle ne justifie pas, avant l'exécution. La consigne existait :
    seul le code la fait respecter.
 2. **Le classement vectoriel** : même sans filtre, la question complète classe la page (longue, détaillée) devant
@@ -425,7 +425,7 @@ page périmée, et une référence entre contenus (champ « contenu mis à jour 
 
 ### Recherche de repli
 
-`_needs_fallback_search` regarde les messages du tour en cours (depuis la dernière question de l'usager). Le
+`needs_fallback_search` regarde les messages du tour en cours (depuis la dernière question de l'usager). Le
 garde-fou se déclenche si aucun `search_site` n'a abouti et que les autres outils n'ont rien trouvé, ou ont été
 refusés par leur schéma (`status == "error"`). Le harness fabrique alors un `AIMessage` avec un appel à
 `search_site`, marqué `repli_harness`, puis le `ToolMessage` correspondant, et rappelle le modèle avec ces deux
@@ -440,7 +440,7 @@ Markdown inconnu devient son libellé ; une URL nue inconnue est supprimée. Les
 ### E-mail fourni par l'usager
 
 Pydantic vérifie le format d'une adresse, pas sa provenance. Avec une adresse incomplète (« ana.lopez »), Qwen2.5 a
-produit `ana.lopez@exemple.com`, bien formée. `_invented_emails` vérifie que l'adresse passée à `create_request`
+produit `ana.lopez@exemple.com`, bien formée. `invented_emails` vérifie que l'adresse passée à `create_request`
 figure dans un message de l'usager, dans toute la conversation et sans tenir compte de la casse. Sinon :
 
 1. l'appel est marqué `email_non_fourni` et le harness répond à chaque appel d'outil par un `ToolMessage` d'erreur

@@ -310,7 +310,11 @@ adapté du compose officiel). Rien à configurer dans l'interface :
 
 Pour retrouver les tours à garde-fou : **Tracing**, filtres « Is Root Observation = True » et
 « Trace Tags = garde-fou:recherche_de_repli » (Langfuse v4 range les tags par observation), ou le niveau `WARNING`
-(sauf `actualite_plus_recente`, visible par son tag seulement).
+(sauf `actualite_plus_recente`, au niveau normal).
+
+Chaque garde-fou déclenché est aussi une observation de type `guardrail` dans l'arbre de la trace, sous l'étape où il
+agit (`model`, `tools` ou `routeur`) : en entrée ce que le modèle avait produit, en sortie ce que le harness en a fait.
+Un appel d'outil refusé par son schéma y apparaît sous le nom `arguments_refuses` (observation seulement, sans tag).
 
 SDK Langfuse **v5** : il exige un serveur Langfuse 4.59 ou plus récent et Python 3.11 ou plus. Les valeurs de métadonnées sont envoyées encodées en JSON.
 Les tests n'envoient jamais rien à Langfuse (`tests/conftest.py` vide les clés).
@@ -330,7 +334,7 @@ Poser deux fois la même question **dans la même conversation** ne donne pas la
 | Réponse finale | 3,80 euros (tranche C) | identique |
 
 - **Pourquoi le `WARNING`** : `recherche_de_repli` se déclenche quand le modèle s'apprête à répondre sans avoir
-  cherché sur le site **pendant ce tour** (`_needs_fallback_search`, `app/graph.py`) : les recherches des tours
+  cherché sur le site **pendant ce tour** (`needs_fallback_search`, `app/guardrails.py`) : les recherches des tours
   précédents ne comptent pas. Ce garde-fou corrige le modèle, la trace passe donc en `WARNING`.
   `actualite_plus_recente` ne fait que compléter une recherche : il ne déclenche pas de `WARNING` à lui seul.
 - **Pourquoi l'arbre diffère** : le harness appelle `search_site` à l'intérieur du nœud `agent_info`, puis relance
@@ -664,7 +668,9 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | `app/tool_errors.py` | Message en français renvoyé au modèle quand ses arguments sont refusés. |
 | `app/schemas.py` | Formats d'échange : décision du routeur, demande du CRM, événements SSE. |
 | `scripts/export_openapi.py`, `scripts/openapi_ts.py` | Description OpenAPI de l'API et génération des types TypeScript du site. |
-| `app/graph.py` | Graphe LangGraph : routeur, agents, boucles d'outils, prompts, mémoire. |
+| `app/graph.py` | Graphe LangGraph : routeur, agents, prompts, mémoire, exécution d'un tour. |
+| `app/harness.py` | Les trois agents (`create_agent`) et leurs garde-fous en middlewares LangChain : quand chaque règle s'applique. |
+| `app/guardrails.py` | Règles des garde-fous, sans dépendance au graphe : quoi vérifier et comment corriger. |
 | `app/llm.py` | Modèles de chat et d'embeddings, via l'API compatible OpenAI (adresse dans `.env`). |
 | `app/api.py`, `app/chat_stream.py` | API FastAPI du site : contenus, chat en SSE, retours usager, routes internes. |
 | `app/content.py` | Règles d'affichage des contenus (actualités, alertes, agenda, magazine), cache des nœuds. |

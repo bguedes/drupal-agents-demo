@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app import config, tools
 from app import graph as G
+from app import guardrails as R
 from app.schemas import Demande, RouteDecision
 from app.tool_errors import tool_argument_error
 
@@ -61,7 +62,7 @@ def test_invalid_router_output_falls_back_to_rules_visibly(monkeypatch):
     result = G.run_turn_traced(G.build_graph(), "Il y a un lampadaire en panne", "citoyen", "secours",
                                on_event=lambda node, item: seen.append((node, item)))
     assert ("routeur", "demarche") in seen  # route choisie par les règles
-    assert ("routeur", G.ROUTE_FALLBACK_NOTICE) in seen  # et signalée dans la trace
+    assert ("routeur", R.ROUTE_FALLBACK_NOTICE) in seen  # et signalée dans la trace
     assert result.answer == "Réponse."
 
 
@@ -172,7 +173,7 @@ def test_refused_search_does_not_count_as_reading_the_site():
             AIMessage("", tool_calls=[{"name": "search_site", "id": "s1", "args": {"query": "x"}}]),
             ToolMessage("Arguments refusés pour l'outil search_site", tool_call_id="s1", name="search_site",
                         status="error")]
-    assert G._needs_fallback_search(turn) is True
+    assert R.needs_fallback_search(turn) is True
 
 
 # ---------------------------------------------------------------- étape 3 : fichier du CRM

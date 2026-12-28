@@ -24,6 +24,7 @@ config.CRM_FILE = Path(tempfile.mkdtemp()) / "demandes.json"
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app import graph as G
+from app import guardrails as R
 from app import index, tools
 from app.drupal_client import load_nodes
 
@@ -296,7 +297,7 @@ def test_harness_fallback_search(monkeypatch):
     assert "3,80" in answer
     assert any(isinstance(m, AIMessage) and m.response_metadata.get("repli_harness") for m in seen)
     # pas de repli quand le modèle a déjà cherché dans le site
-    assert not G._needs_fallback_search([HumanMessage("q"), ToolMessage("x", tool_call_id="1", name="search_site")])
+    assert not R.needs_fallback_search([HumanMessage("q"), ToolMessage("x", tool_call_id="1", name="search_site")])
 
 
 def test_service_filter_keeps_news_and_faq():

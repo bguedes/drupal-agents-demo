@@ -15,10 +15,11 @@ from urllib.parse import urlsplit
 from langchain_core.tools import tool
 from pydantic import TypeAdapter, ValidationError
 
-from . import config, content, index
+from . import config, content, index, tracing
 from . import tool_schemas as S
 from .drupal_client import Node, load_nodes
 from .fr_dates import date_span, effective_dates, long_date
+from .guardrails import GUARDRAIL_NEWER, NEWER_NEWS
 from .schemas import Demande
 
 log = logging.getLogger("valmont.tools")
@@ -168,7 +169,6 @@ def _bundle(content_type: str) -> str | None:
 RELATED_MIN_TAGS = 2   # étiquettes communes pour qu'une actualité porte sur le même sujet qu'une page
 RELATED_TEXT_CHARS = 900
 MAX_NEWER_NEWS = 2     # au plus, dans l'ordre des pages trouvées : ne pas noyer les résultats
-NEWER_NEWS = "actualites_plus_recentes"  # clé de l'artefact de search_site (lue par graph.guardrails_of)
 
 
 def _tags(n: Node) -> set[str]:
@@ -225,6 +225,9 @@ def search_site(query: str, content_type: str = "all", service: str = "", update
         if h["url"] not in placed:  # après le premier extrait de la page seulement
             placed.add(h["url"])
             blocks.extend(_fmt_news(n) for page_url, n in news if page_url == h["url"])
+    if news:
+        tracing.record_guardrail(GUARDRAIL_NEWER, [h["url"] for h in hits], [n.url for _, n in news],
+                                 "actualités plus récentes sur le même sujet, ajoutées aux résultats")
     return note + ("\n\n".join(blocks) or "Aucun contenu trouvé."), {NEWER_NEWS: [n.url for _, n in news]}
 
 

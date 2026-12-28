@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from app import chat_stream
 from app import graph as G
+from app import guardrails as R
 
 TOOLS = {"compare_sources", "list_stale_content", "audit_page", "query_content"}
 OBSERVED = ('علينе\n{"name": "compare_sources", "arguments": {"topic": "tarif de la carte résident"}}\n'
@@ -24,7 +25,7 @@ OBSERVED = ('علينе\n{"name": "compare_sources", "arguments": {"topic": "tar
      ("query_content", {"service": "education"})),
 ])
 def test_text_tool_call_is_recognised(text, expected):
-    call = G._text_tool_call(text, TOOLS)
+    call = R.text_tool_call(text, TOOLS)
     assert (call["name"], call["args"]) == expected
 
 
@@ -35,9 +36,9 @@ def test_text_tool_call_is_recognised(text, expected):
     'Exemple de données : {"nom": "Dupont"}',
 ])
 def test_ordinary_text_is_left_alone(text):
-    assert G._text_tool_call(text, TOOLS) is None
+    assert R.text_tool_call(text, TOOLS) is None
     msg = AIMessage(text)
-    assert G._repair_text_tool_call(msg, TOOLS) is msg
+    assert R.repair_text_tool_call(msg, TOOLS) is msg
 
 
 class WritesToolCallAsTextLLM:

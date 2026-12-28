@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from app import chat_stream, config, tools
 from app import graph as G
+from app import guardrails as R
 
 QUESTION = "Quels contenus du site sont obsolètes ou mal référencés ?"
 
@@ -26,12 +27,12 @@ QUESTION = "Quels contenus du site sont obsolètes ou mal référencés ?"
     ({"months": 3}, "Les contenus du service Éducation sont-ils à jour ?", ["months"]),
 ])
 def test_unrequested_stale_months(args, question, dropped):
-    assert G._unrequested_stale_months(args, question) == dropped
+    assert R.unrequested_stale_months(args, question) == dropped
 
 
 def test_requested_threshold_is_kept():
     msg = AIMessage("", tool_calls=[{"name": "list_stale_content", "id": "l1", "args": {"months": 6}}])
-    assert G._drop_unrequested_filters(msg, "Contenus non mis à jour depuis 6 mois ?") is msg
+    assert R.drop_unrequested_filters(msg, "Contenus non mis à jour depuis 6 mois ?") is msg
 
 
 def test_tool_applies_and_states_editorial_policy(monkeypatch):

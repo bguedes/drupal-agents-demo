@@ -3,6 +3,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app import chat_stream, config, tools
 from app import graph as G
+from app import guardrails as R
 
 ARGS = {"category": "proprete", "description": "Dépôt sauvage au bout de la rue Victor-Hugo",
         "citizen_name": "Ana Lopez"}
@@ -39,14 +40,14 @@ def _turn(monkeypatch, tmp_path, llm, *questions):
     graph, seen, result = G.build_graph(), [], None
     for q in questions:
         result = G.run_turn_traced(graph, q, "citoyen", "email", on_event=lambda node, item: seen.append(item))
-    guardrails = [g for item in seen for g in G.guardrails_of(item)]
+    guardrails = [g for item in seen for g in R.guardrails_of(item)]
     return result, guardrails, len(tools.load_crm())
 
 
 def test_invented_email_is_refused_and_asked_again(monkeypatch, tmp_path):
     result, guardrails, count = _turn(monkeypatch, tmp_path, EmailLLM("ana.lopez@exemple.com"),
                                       "Dépôt sauvage rue Victor-Hugo. Ana Lopez, mon e-mail est ana.lopez")
-    assert guardrails == [G.GUARDRAIL_EMAIL]
+    assert guardrails == [R.GUARDRAIL_EMAIL]
     assert result.answer == "Quelle est votre adresse e-mail complète ?"  # le modèle redemande l'adresse
     assert count == 6  # aucune demande créée (historique fictif seul)
 
@@ -54,7 +55,7 @@ def test_invented_email_is_refused_and_asked_again(monkeypatch, tmp_path):
 def test_harness_asks_itself_if_the_model_invents_again(monkeypatch, tmp_path):
     result, guardrails, count = _turn(monkeypatch, tmp_path, EmailLLM("ana@exemple.com", "ana@test.fr"),
                                       "Dépôt sauvage rue Victor-Hugo. Ana Lopez")
-    assert result.answer == G.EMAIL_QUESTION and guardrails == [G.GUARDRAIL_EMAIL] and count == 6
+    assert result.answer == R.EMAIL_QUESTION and guardrails == [R.GUARDRAIL_EMAIL] and count == 6
 
 
 def test_email_given_by_the_user_is_accepted(monkeypatch, tmp_path):
@@ -72,17 +73,17 @@ def test_email_given_in_an_earlier_turn_is_accepted(monkeypatch, tmp_path):
     llm.emails = ["ana@example.com"]
     G.run_turn_traced(graph, "Dépôt sauvage au bout de la rue Victor-Hugo", "citoyen", "fil",
                       on_event=lambda node, item: seen.append(item))
-    assert [g for item in seen for g in G.guardrails_of(item)] == [] and len(tools.load_crm()) == 7
+    assert [g for item in seen for g in R.guardrails_of(item)] == [] and len(tools.load_crm()) == 7
 
 
 def test_only_create_request_is_checked():
     msgs = [HumanMessage("Où en est ma demande ?")]
     call = AIMessage("", tool_calls=[{"name": "get_request_status", "id": "s", "args": {"request_number": "x"}}])
-    assert G._invented_emails(call, msgs) == []
+    assert R.invented_emails(call, msgs) == []
 
 
 def test_guardrail_is_streamed_with_its_explanation():
-    blocked = G._refuse_invented_email(
+    blocked = R.refuse_invented_email(
         AIMessage("", tool_calls=[{"name": "create_request", "id": "c1",
                                    "args": {**ARGS, "citizen_email": "x@y.fr"}}]), ["x@y.fr"])
     events = chat_stream.step_events("agent_demarches", blocked[0])

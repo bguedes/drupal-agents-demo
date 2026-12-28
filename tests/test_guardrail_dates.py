@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app import chat_stream
 from app import graph as G
+from app import guardrails as R
 from app.fr_dates import cited_dates
 
 QUESTION = "Audite la page Inscriptions scolaires et propose une version à jour en langage clair"
@@ -41,21 +42,21 @@ def test_cited_dates(text, expected):
     ("Aucune date dans cette réponse.", []),
 ])
 def test_unsourced_dates(monkeypatch, answer, expected):
-    monkeypatch.setattr(G, "TODAY_FR", "20/12/2026")
-    assert G._unsourced_dates(answer, TURN) == expected
+    monkeypatch.setattr(R, "TODAY_FR", "20/12/2026")
+    assert R.unsourced_dates(answer, TURN) == expected
 
 
 def test_iso_date_of_a_tool_result_is_a_source():
     """Constaté avec Gemma 4 : « modifié le 2025-12-10 », cité « 10 décembre 2025 », était signalé sans source."""
     turn = [HumanMessage("Compare les tarifs de la cantine."),
             ToolMessage("Nouveaux tarifs (Actualité, modifié le 2025-12-10)", tool_call_id="c1")]
-    assert G._unsourced_dates("L'actualité du 10 décembre 2025 annonce une nouvelle grille.", turn) == []
-    assert G._unsourced_dates("L'actualité du 11 décembre 2025.", turn) == ["11 décembre 2025"]
+    assert R.unsourced_dates("L'actualité du 10 décembre 2025 annonce une nouvelle grille.", turn) == []
+    assert R.unsourced_dates("L'actualité du 11 décembre 2025.", turn) == ["11 décembre 2025"]
 
 
 def test_tool_call_is_not_checked():
     msg = AIMessage("", tool_calls=[{"name": "audit_page", "id": "a1", "args": {"page": "PACS"}}])
-    assert G._flag_unsourced_dates(msg, TURN) is msg
+    assert R.flag_unsourced_dates(msg, TURN) is msg
 
 
 class InventsDatesLLM:
@@ -75,7 +76,7 @@ class InventsDatesLLM:
 
 
 def test_unsourced_dates_are_flagged_in_answer_and_trace(monkeypatch):
-    monkeypatch.setattr(G, "TODAY_FR", "20/12/2026")
+    monkeypatch.setattr(R, "TODAY_FR", "20/12/2026")
     monkeypatch.setattr(G, "llm", lambda: InventsDatesLLM())
     seen = []
     result = G.run_turn_traced(G.build_graph(), QUESTION, "editorial", "dates", on_event=lambda n, i: seen.append(i))

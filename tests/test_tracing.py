@@ -12,8 +12,11 @@ import pytest
 from langfuse import Langfuse
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from langchain_core.messages import AIMessage
+
 from app import config, tracing
-from app.graph import GUARDRAIL_LINKS, GUARDRAIL_NEWER
+from app import graph as G
+from app.guardrails import GUARDRAIL_LINKS, GUARDRAIL_NEWER
 
 
 @pytest.fixture
@@ -134,3 +137,89 @@ def test_langfuse_down_never_breaks_a_turn(monkeypatch):
     with tracing.trace_turn("q", "citoyen", "t") as turn:
         assert turn.trace_id is None
     assert tracing.trace_url("c" * 32) is None and tracing.record_feedback("c" * 32, True) is False
+
+
+# ---------------------------------------------------------------- observations « guardrail »
+
+class ScriptedLLM:
+    """Modèle simulé : le routeur choisit `route`, puis l'agent donne ses réponses dans l'ordre."""
+
+    def __init__(self, route, *answers):
+        self.route, self.answers = route, list(answers)
+
+    def bind(self, **_):
+        return self
+
+    def bind_tools(self, _tools, **_):
+        return self
+
+    def invoke(self, messages):
+        return AIMessage(self.route) if messages[0].content.startswith("Tu es le routeur") else self.answers.pop(0)
+
+
+def _guardrail_spans(langfuse_memory, monkeypatch, llm, question, mode="citoyen"):
+    """Joue un tour tracé ; renvoie {nom : (étape parente, input, output, niveau)} des observations « guardrail »."""
+    lf, exporter = langfuse_memory
+    monkeypatch.setattr(G, "llm", lambda: llm)
+    result = G.run_turn_traced(G.build_graph(), question, mode, "garde-fous")
+    lf.flush()
+    spans = exporter.get_finished_spans()
+    names = {s.context.span_id: s.name for s in spans}
+    assert {format(s.context.trace_id, "032x") for s in spans} == {result.trace_id}  # aucune trace orpheline
+    return {s.name: (names[s.parent.span_id], s.attributes["langfuse.observation.input"],
+                     s.attributes["langfuse.observation.output"], s.attributes["langfuse.observation.level"])
+            for s in spans if s.attributes.get("langfuse.observation.type") == "guardrail"}
+
+
+def test_answer_guardrails_are_observed_with_before_and_after(langfuse_memory, monkeypatch):
+    draft = "Voir http://localhost:8081/inventee ou le 01 99 99 99 99."
+    seen = _guardrail_spans(langfuse_memory, monkeypatch, ScriptedLLM('{"route": "info"}', AIMessage("De mémoire."),
+                                                                      AIMessage(draft)), "Tarif de la cantine ?")
+    parent, before, after, level = seen["recherche_de_repli"]
+    assert (parent, before, level) == ("model", "De mémoire.", "WARNING")  # réponse écartée, visible dans la trace
+    assert json.loads(after) == [{"name": "search_site", "args": {"query": "Tarif de la cantine ?"}}]
+    # Un garde-fou par observation : chacun montre sa seule correction, dans l'ordre d'application
+    _, before, links_after, _ = seen["liens_retires"]
+    assert before == draft and "inventee" not in links_after and "01 99 99 99 99" in links_after
+    _, before, after, _ = seen["telephone_corrige"]
+    assert before == links_after and "01 99 99 99 99" not in after
+
+
+def test_tool_call_guardrails_are_observed(langfuse_memory, monkeypatch):
+    def call(**args):
+        return AIMessage("", tool_calls=[{"name": "search_site", "id": f"c{len(args)}", "args": args}])
+    llm = ScriptedLLM('{"route": "info"}', call(query="cantine", service="Sport"), call(query="x"), AIMessage("Voilà."))
+    seen = _guardrail_spans(langfuse_memory, monkeypatch, llm, "Tarif de la cantine ?")
+    _, before, after, _ = seen["filtre_non_demande"]
+    assert json.loads(before)[0]["args"] == {"query": "cantine", "service": "Sport"}
+    assert json.loads(after)[0]["args"] == {"query": "cantine"}
+    parent, _, after, _ = seen["arguments_refuses"]
+    assert parent == "tools" and after.startswith("Arguments refusés pour l'outil search_site")
+
+
+def test_invented_email_and_router_fallback_are_observed(langfuse_memory, monkeypatch):
+    create = AIMessage("", tool_calls=[{"name": "create_request", "id": "c1", "args": {
+        "category": "voirie", "description": "Lampadaire en panne", "citizen_name": "Ana", "citizen_email": "ana@x.fr"}}])
+    llm = ScriptedLLM("n'importe quoi", create, AIMessage("Quelle est votre adresse ?"))
+    seen = _guardrail_spans(langfuse_memory, monkeypatch, llm, "Je veux signaler un lampadaire en panne")
+    assert seen["routage_de_secours"] == ("routeur", "n'importe quoi", "demarche", "WARNING")
+    parent, before, after, _ = seen["email_non_fourni"]
+    assert parent == "model" and "ana@x.fr" in before and json.loads(after)[0].startswith("Refusé par le harness")
+
+
+def test_guardrail_outside_a_turn_creates_no_trace(langfuse_memory):
+    lf, exporter = langfuse_memory
+    tracing.record_guardrail("liens_retires", "avant", "après")
+    lf.flush()
+    assert exporter.get_finished_spans() == ()
+
+
+def test_guardrail_recording_failure_never_breaks_a_turn(langfuse_memory, monkeypatch):
+    lf, _ = langfuse_memory
+
+    def broken(**_):
+        raise ConnectionError("Langfuse injoignable")
+
+    with tracing.trace_turn("q", "citoyen", "t"):
+        monkeypatch.setattr(lf, "start_observation", broken)
+        tracing.record_guardrail("liens_retires", "avant", "après")

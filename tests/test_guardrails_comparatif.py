@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from app import chat_stream, config, tools
 from app import graph as G
+from app import guardrails as R
 
 
 # ---------- telephone_corrige ----------
@@ -52,7 +53,7 @@ def test_truncated_phone_matching_one_number_is_completed(monkeypatch):
 ])
 def test_since_month(monkeypatch, question, expected):
     monkeypatch.setattr(config, "TODAY", date(2026, 12, 21))
-    assert G._since_month(question) == expected
+    assert R.since_month(question) == expected
 
 
 def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
@@ -60,12 +61,12 @@ def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
     msg = AIMessage("", tool_calls=[
         {"name": "query_content", "id": "q1", "args": {"content_type": "article", "updated_after": "2024-10-01"}},
         {"name": "get_agenda", "id": "a1", "args": {"start_date": "2027-01-01"}}])
-    fixed = G._correct_month_dates(msg, "Quelles sont les actualités publiées depuis octobre ?")
+    fixed = R.correct_month_dates(msg, "Quelles sont les actualités publiées depuis octobre ?")
     assert fixed.tool_calls[0]["args"]["updated_after"] == "2026-10-01"
     assert fixed.tool_calls[1]["args"] == {"start_date": "2027-01-01"}
     assert fixed.response_metadata["dates_corrigees"] == ["updated_after=2024-10-01 -> 2026-10-01"]
     right = AIMessage("", tool_calls=[{"name": "query_content", "id": "q1", "args": {"updated_after": "2026-10-01"}}])
-    assert G._correct_month_dates(right, "Actualités depuis octobre ?") is right
+    assert R.correct_month_dates(right, "Actualités depuis octobre ?") is right
 
 
 # ---------- bloc_outil_retire ----------
@@ -73,20 +74,20 @@ def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
 def test_fake_tool_response_is_removed():
     msg = AIMessage("Il faut corriger la FAQ.\n\n---\n\n<tool_response>\nConstat (calculé) : 2 contenu(s)…\n"
                     "La carte résident coûte 20 euros pour une année.\n</tool_response>")
-    out = G._strip_tool_blocks(msg)
+    out = R.strip_tool_blocks(msg)
     assert out.content == "Il faut corriger la FAQ."
     assert out.response_metadata["blocs_outil_retires"][0].startswith("<tool_response> Constat")
-    assert G.guardrails_of(out) == [G.GUARDRAIL_BLOCK]
+    assert R.guardrails_of(out) == [R.GUARDRAIL_BLOCK]
 
 
 def test_unclosed_tool_block_and_stray_tags_are_removed():
-    out = G._strip_tool_blocks(AIMessage("Réponse.</tool_call>\n<tool_response>\n{\"faux\": 1}"))
+    out = R.strip_tool_blocks(AIMessage("Réponse.</tool_call>\n<tool_response>\n{\"faux\": 1}"))
     assert out.content == "Réponse."
 
 
 def test_answer_without_tool_block_is_untouched():
     msg = AIMessage("Réponse ordinaire, avec une balise <b>HTML</b>.")
-    assert G._strip_tool_blocks(msg) is msg and "blocs_outil_retires" not in msg.response_metadata
+    assert R.strip_tool_blocks(msg) is msg and "blocs_outil_retires" not in msg.response_metadata
 
 
 # ---------- liens_retires : URL entre parenthèses simples ----------
