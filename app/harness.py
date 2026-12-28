@@ -1,16 +1,16 @@
-"""Prototype : les garde-fous de l'agent Info citoyen écrits en middleware LangChain v1 (create_agent).
+"""Prototype : les garde-fous des trois agents écrits en middleware LangChain v1 (create_agent).
 
-Dans graph._agent, les garde-fous sont enchaînés à la main dans un seul nœud. Ici, chacun est une classe qui
-enveloppe l'appel au modèle (wrap_model_call) ou à un outil (wrap_tool_call) ; create_agent construit la boucle
-« modèle -> outils -> modèle » et les compose dans l'ordre de la liste (la première est la plus extérieure).
+Chaque garde-fou est une classe qui enveloppe l'appel au modèle (wrap_model_call) ou à un outil (wrap_tool_call) ;
+create_agent construit la boucle « modèle -> outils -> modèle » de chaque agent et compose ses middlewares dans
+l'ordre de la liste (la première est la plus extérieure : elle voit la requête en premier, la réponse en dernier).
 
 La logique métier ne change pas : chaque middleware appelle les fonctions de graph.py et de tools.py, et marque
 toujours response_metadata comme avant (graph.guardrails_of, le flux SSE et Langfuse lisent les mêmes clés).
 
-    agent_info (sous-graphe create_agent)
-      model : FenetreHistorique > LiensEtTelephones > BlocsOutilRetires > RechercheDeRepli
-              > DatesDeMois > FiltresNonDemandes > AppelOutilEcritEnTexte > ChatOpenAI
-      tools : ArgumentsRefuses > outil
+    agent_info       FenetreHistorique > LiensEtTelephones > BlocsOutilRetires > RechercheDeRepli > [communs]
+    agent_demarches  FenetreHistorique > LiensEtTelephones > BlocsOutilRetires > EmailNonFourni   > [communs]
+    agent_editorial  FenetreHistorique > DonneesNonSourcees > LiensEtTelephones > BlocsOutilRetires > [communs]
+    [communs]        DatesDeMois > FiltresNonDemandes > AppelOutilEcritEnTexte > modèle ; ArgumentsRefuses > outil
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ from pydantic import BaseModel, ValidationError
 
 from . import graph as G
 from .tool_schemas import tool_argument_error
-from .tools import CITIZEN_INFO_TOOLS, repair_links, sanitize_links, sanitize_phones, search_site
+from .tools import (CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
+                    sanitize_phones, search_site)
 
 Handler = Callable[[ModelRequest], ModelResponse]
 
@@ -53,6 +54,8 @@ class _CorrigeReponse(AgentMiddleware):
                              structured_response=result.structured_response)
 
 
+# ---------------------------------------------------------------- communs aux trois agents
+
 class FenetreHistorique(AgentMiddleware):
     """N'envoie au modèle que les derniers messages de la conversation (graph._recent)."""
 
@@ -68,7 +71,8 @@ class AppelOutilEcritEnTexte(_CorrigeReponse):
 
 
 class FiltresNonDemandes(_CorrigeReponse):
-    """filtre_non_demande : retire les filtres de recherche que la question ne justifie pas."""
+    """filtre_non_demande : retire les filtres de recherche (search_site) et le seuil d'ancienneté
+    (list_stale_content) que la question ne justifie pas."""
 
     def corriger(self, response, request):
         return G._drop_unrequested_filters(response, _question(request))
@@ -79,23 +83,6 @@ class DatesDeMois(_CorrigeReponse):
 
     def corriger(self, response, request):
         return G._correct_month_dates(response, _question(request))
-
-
-class RechercheDeRepli(AgentMiddleware):
-    """recherche_de_repli : le modèle allait répondre sans avoir lu le site pendant ce tour. Le harness lance
-    search_site avec la question de l'usager, puis redonne la main au modèle (sa première réponse est écartée)."""
-
-    def wrap_model_call(self, request: ModelRequest, handler: Handler) -> ModelResponse:
-        result = _as_response(handler(request))
-        if result.result[-1].tool_calls or not G._needs_fallback_search(request.state["messages"]):
-            return result
-        question, call_id = _question(request), f"repli_{uuid.uuid4().hex[:8]}"
-        extra = [AIMessage("", tool_calls=[{"name": "search_site", "args": {"query": question}, "id": call_id}],
-                           response_metadata={"repli_harness": True}),
-                 search_site.invoke({"type": "tool_call", "id": call_id, "name": "search_site",
-                                     "args": {"query": question}})]
-        second = _as_response(handler(request.override(messages=[*request.messages, *extra])))
-        return ModelResponse(result=[*extra, *second.result], structured_response=second.structured_response)
 
 
 class BlocsOutilRetires(_CorrigeReponse):
@@ -139,9 +126,73 @@ class ArgumentsRefuses(AgentMiddleware):
         return handler(request)
 
 
+# ---------------------------------------------------------------- propres à un agent
+
+class RechercheDeRepli(AgentMiddleware):
+    """Agent Info. recherche_de_repli : le modèle allait répondre sans avoir lu le site pendant ce tour. Le harness
+    lance search_site avec la question de l'usager, puis redonne la main au modèle (sa première réponse est écartée)."""
+
+    def wrap_model_call(self, request: ModelRequest, handler: Handler) -> ModelResponse:
+        result = _as_response(handler(request))
+        if result.result[-1].tool_calls or not G._needs_fallback_search(request.state["messages"]):
+            return result
+        question, call_id = _question(request), f"repli_{uuid.uuid4().hex[:8]}"
+        extra = [AIMessage("", tool_calls=[{"name": "search_site", "args": {"query": question}, "id": call_id}],
+                           response_metadata={"repli_harness": True}),
+                 search_site.invoke({"type": "tool_call", "id": call_id, "name": "search_site",
+                                     "args": {"query": question}})]
+        second = _as_response(handler(request.override(messages=[*request.messages, *extra])))
+        return ModelResponse(result=[*extra, *second.result], structured_response=second.structured_response)
+
+
+class EmailNonFourni(AgentMiddleware):
+    """Agent Démarches. email_non_fourni : le modèle allait créer une demande avec une adresse que l'usager n'a pas
+    donnée. L'appel est refusé et le modèle doit redemander l'adresse ; s'il en invente encore une (ou appelle un
+    autre outil), le harness pose lui-même la question à l'usager."""
+
+    def wrap_model_call(self, request: ModelRequest, handler: Handler) -> ModelResponse:
+        result = _as_response(handler(request))
+        conversation = request.state["messages"]
+        invented = G._invented_emails(result.result[-1], conversation)
+        if not invented:
+            return result
+        extra = G._refuse_invented_email(result.result[-1], invented)
+        second = _as_response(handler(request.override(messages=[*request.messages, *extra])))
+        response = second.result[-1]
+        if G._invented_emails(response, conversation) or response.tool_calls:
+            response = AIMessage(G.EMAIL_QUESTION)
+        return ModelResponse(result=[*extra, response], structured_response=second.structured_response)
+
+
+class DonneesNonSourcees(_CorrigeReponse):
+    """Agent Éditorial. donnee_non_sourcee : signale dans la réponse les dates qu'aucune source du tour ne contient,
+    sans modifier le texte proposé."""
+
+    def corriger(self, response, request):
+        return G._flag_unsourced_dates(response, G._turn_messages(request.state["messages"]))
+
+
+# ---------------------------------------------------------------- les agents
+
+def _communs() -> list[AgentMiddleware]:
+    """Garde-fous les plus proches du modèle, dans le même ordre pour les trois agents."""
+    return [DatesDeMois(), FiltresNonDemandes(), AppelOutilEcritEnTexte(), ArgumentsRefuses()]
+
+
+def _agent(prompt: str, tools: list, middleware: list[AgentMiddleware]):
+    """Sous-graphe « model <-> tools » de create_agent, ajouté au graphe sous le nom de l'agent."""
+    return create_agent(G.llm(), tools, system_prompt=prompt, middleware=[FenetreHistorique(), *middleware,
+                                                                          *_communs()])
+
+
 def info_agent():
-    """Agent Info citoyen : sous-graphe « model <-> tools » de create_agent, ajouté au graphe sous agent_info."""
-    return create_agent(
-        G.llm(), CITIZEN_INFO_TOOLS, system_prompt=G.INFO_PROMPT,
-        middleware=[FenetreHistorique(), LiensEtTelephones(), BlocsOutilRetires(), RechercheDeRepli(),
-                    DatesDeMois(), FiltresNonDemandes(), AppelOutilEcritEnTexte(), ArgumentsRefuses()])
+    return _agent(G.INFO_PROMPT, CITIZEN_INFO_TOOLS, [LiensEtTelephones(), BlocsOutilRetires(), RechercheDeRepli()])
+
+
+def demarches_agent():
+    return _agent(G.DEMARCHES_PROMPT, DEMARCHES_TOOLS, [LiensEtTelephones(), BlocsOutilRetires(), EmailNonFourni()])
+
+
+def editorial_agent():
+    return _agent(G.EDITORIAL_PROMPT, EDITORIAL_TOOLS,
+                  [DonneesNonSourcees(), LiensEtTelephones(), BlocsOutilRetires()])

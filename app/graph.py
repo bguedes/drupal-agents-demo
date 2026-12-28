@@ -5,7 +5,8 @@
                                   -> réponse hors périmètre
     mode « editorial » : agent Copilote éditorial <-> outils d'audit
 
-Chaque agent est une boucle « LLM avec outils -> exécution des outils -> LLM » jusqu'à la réponse finale.
+Chaque agent est une boucle « LLM avec outils -> exécution des outils -> LLM » jusqu'à la réponse finale,
+construite par create_agent (LangChain v1) ; ses garde-fous sont des middlewares (app/harness.py).
 """
 from __future__ import annotations
 
@@ -21,15 +22,13 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.prebuilt import ToolNode
 from pydantic import ValidationError
 
 from . import config, tracing
 from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
-from .tool_schemas import CONTENT_TYPE_ALIASES, tool_argument_error
-from .tools import (NEWER_NEWS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
-                    sanitize_phones)
+from .tool_schemas import CONTENT_TYPE_ALIASES
+from .tools import NEWER_NEWS
 
 log = logging.getLogger("valmont.graph")
 
@@ -408,82 +407,29 @@ def _strip_tool_blocks(response: AIMessage) -> AIMessage:
     return response
 
 
-def _agent(prompt: str, tools: list, email_check: bool = False, source_check: bool = False):
-    tool_names = {t.name for t in tools}
-
-    def node(state: State) -> dict:
-        model = llm().bind_tools(tools)
-
-        def ask(messages):  # chaque réponse du modèle passe par la réparation des appels d'outil écrits en texte
-            return _repair_text_tool_call(model.invoke(messages), tool_names)
-
-        history = [SystemMessage(prompt)] + _recent(state["messages"])
-        response = ask(history)
-        # Harness : un filtre de recherche que l'usager n'a pas demandé est retiré avant l'exécution
-        response = _drop_unrequested_filters(response, _turn_messages(state["messages"])[0].content)
-        response = _correct_month_dates(response, _turn_messages(state["messages"])[0].content)
-        extra = []
-        if email_check and (invented := _invented_emails(response, state["messages"])):
-            # Harness : le modèle allait créer une demande avec une adresse que l'usager n'a pas donnée.
-            # L'appel est refusé, le modèle doit redemander l'adresse ; s'il en invente encore une, le harness
-            # pose lui-même la question à l'usager.
-            extra = _refuse_invented_email(response, invented)
-            response = ask(history + extra)
-            if _invented_emails(response, state["messages"]) or response.tool_calls:
-                response = AIMessage(EMAIL_QUESTION)
-        response = _strip_tool_blocks(response)
-        if not response.tool_calls and isinstance(response.content, str):
-            # Garde-fou déterministe : un lien abîmé dont le chemin désigne une seule page du site est réparé,
-            # puis un lien qui ne pointe pas vers un contenu réel du site est retiré
-            response.content, repaired = repair_links(response.content)
-            if repaired:
-                response.response_metadata["liens_repares"] = repaired
-            response.content, removed = sanitize_links(response.content)
-            if removed:
-                response.response_metadata["liens_retires"] = removed
-            # De même pour un numéro de téléphone absent du site (complété s'il est tronqué sans ambiguïté)
-            response.content, phones = sanitize_phones(response.content)
-            if phones:
-                response.response_metadata["telephones_corriges"] = phones
-        if source_check:
-            response = _flag_unsourced_dates(response, _turn_messages(state["messages"]) + extra)
-        return {"messages": extra + [response]}
-    return node
-
-
 def off_topic(state: State) -> dict:
     return {"messages": [AIMessage(OFF_TOPIC)]}
 
 
-def _needs_tools(state: State) -> str:
-    last = state["messages"][-1]
-    return "tools" if isinstance(last, AIMessage) and last.tool_calls else "end"
-
-
-# Agents construits avec create_agent (prototype, app/harness.py) : leur nœud est un sous-graphe « model <-> tools »
-MIDDLEWARE_AGENTS = {"agent_info"}
+# Agents construits avec create_agent (app/harness.py) : chaque nœud est un sous-graphe « model <-> tools »
+AGENTS = {"agent_info", "agent_demarches", "agent_editorial"}
 
 
 def build_graph():
-    from .harness import info_agent  # harness importe ce module
+    from .harness import demarches_agent, editorial_agent, info_agent  # harness importe ce module
     g = StateGraph(State)
     g.add_node("routeur", router)
     g.add_node("agent_info", info_agent())
-    g.add_node("agent_demarches", _agent(DEMARCHES_PROMPT, DEMARCHES_TOOLS, email_check=True))
-    g.add_node("outils_demarches", ToolNode(DEMARCHES_TOOLS, handle_tool_errors=tool_argument_error))
-    g.add_node("agent_editorial", _agent(EDITORIAL_PROMPT, EDITORIAL_TOOLS, source_check=True))
-    g.add_node("outils_editorial", ToolNode(EDITORIAL_TOOLS, handle_tool_errors=tool_argument_error))
+    g.add_node("agent_demarches", demarches_agent())
+    g.add_node("agent_editorial", editorial_agent())
     g.add_node("hors_sujet", off_topic)
 
     g.add_conditional_edges(START, lambda s: "agent_editorial" if s.get("mode") == "editorial" else "routeur",
                             ["agent_editorial", "routeur"])
     g.add_conditional_edges("routeur", lambda s: {"info": "agent_info", "demarche": "agent_demarches"}
                             .get(s["route"], "hors_sujet"), ["agent_info", "agent_demarches", "hors_sujet"])
-    g.add_edge("agent_info", END)
-    for name in ("demarches", "editorial"):
-        g.add_conditional_edges(f"agent_{name}", _needs_tools, {"tools": f"outils_{name}", "end": END})
-        g.add_edge(f"outils_{name}", f"agent_{name}")
-    g.add_edge("hors_sujet", END)
+    for node in (*AGENTS, "hors_sujet"):
+        g.add_edge(node, END)
     return g.compile(checkpointer=MemorySaver())
 
 
@@ -513,7 +459,7 @@ ROUTE_FALLBACK_NOTICE = GuardrailNotice(GUARDRAIL_ROUTE, "sortie du routeur inex
 
 
 def guardrails_of(message) -> list[str]:
-    """Garde-fous déclenchés par un message : ceux de l'agent (marqués dans response_metadata par _agent), ou
+    """Garde-fous déclenchés par un message : ceux de l'agent (marqués dans response_metadata par les middlewares de harness.py), ou
     l'ajout d'actualités plus récentes par search_site (dans l'artefact du résultat)."""
     if isinstance(message, ToolMessage):
         return [GUARDRAIL_NEWER] if (message.artifact or {}).get(NEWER_NEWS) else []
@@ -539,11 +485,11 @@ class TurnResult:
 
 
 def _step_name(namespace: tuple[str, ...], node: str) -> str | None:
-    """Nom d'étape affiché (SSE, ligne de commande) pour une mise à jour du flux. Dans un agent construit avec
-    create_agent, « model » prend le nom de l'agent et « tools » celui de ses outils, comme dans les autres agents.
-    None pour la sortie complète d'un tel sous-graphe : ses messages ont déjà été vus étape par étape."""
+    """Nom d'étape affiché (SSE, ligne de commande) pour une mise à jour du flux. Dans le sous-graphe d'un agent,
+    « model » prend le nom de l'agent (agent_info) et « tools » celui de ses outils (outils_info).
+    None pour la sortie complète d'un sous-graphe : ses messages ont déjà été vus étape par étape."""
     if not namespace:
-        return None if node in MIDDLEWARE_AGENTS else node
+        return None if node in AGENTS else node
     agent = namespace[0].split(":")[0]
     return agent.replace("agent_", "outils_") if node == "tools" else agent
 
