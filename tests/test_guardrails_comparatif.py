@@ -197,6 +197,20 @@ def test_valid_links_are_untouched():
     assert tools.repair_links(f"[PACS]({real}) et {real}.") == (f"[PACS]({real}) et {real}.", [])
 
 
+@pytest.mark.parametrize("mark", ["`", "**"])
+def test_links_between_markdown_marks(mark):
+    """Constaté avec Gemma 4 : une URL réelle entre accents graves était retirée (« ` (Actualité) »)."""
+    real = next(n.url for n in tools._nodes() if n.url.endswith("/faq/delai-passeport"))
+    text = f"* {mark}{real}{mark} (FAQ)"
+    assert tools.repair_links(text) == (text, [])
+    assert tools.sanitize_links(text) == (text, [])
+    broken = f"* {mark}http://localhost:801/faq/delai-passeport{mark} (FAQ)"
+    assert tools.repair_links(broken)[0] == text
+    # Une URL inventée est toujours retirée, avec les marques qu'elle laisse vides
+    invented = "http://localhost:8081/inventee"
+    assert tools.sanitize_links(f"Page {mark}{invented}{mark} (FAQ)") == ("Page  (FAQ)", [invented])
+
+
 class DamagedHostLLM:
     """Copilote simulé : liste les contenus en abîmant l'hôte de la 2e URL et en inventant la 3e."""
 

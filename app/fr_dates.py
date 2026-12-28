@@ -68,6 +68,20 @@ def cited_dates(text: str) -> set[date]:
     return found
 
 
+ISO_DATE = re.compile(r"\b(20\d\d)-(\d{2})-(\d{2})\b")
+
+
+def iso_dates(text: str) -> set[date]:
+    """Dates au format AAAA-MM-JJ, celui des résultats d'outils (« modifié le 2025-12-10 »)."""
+    found = set()
+    for year, month, day in ISO_DATE.findall(text):
+        try:
+            found.add(date(int(year), int(month), int(day)))
+        except ValueError:
+            continue
+    return found
+
+
 def without_dates(text: str) -> str:
     """Texte (sans accents, en minuscules) privé de ses dates complètes : pour repérer les années citées seules."""
     return DAY_MONTH.sub(" ", _plain(text))

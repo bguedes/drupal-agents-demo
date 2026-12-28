@@ -85,7 +85,8 @@ def repair_links(text: str) -> tuple[str, list[str]]:
         repaired.append(f"{url} -> {candidates[0]}")
         return candidates[0] + m.group(0)[len(url):]
 
-    return re.sub(r"https?://[^\s<>\]()]+", fix, text), repaired
+    # « ` » et « * » exclus : marques Markdown autour de l'URL (`http://...`, **http://...**)
+    return re.sub(r"https?://[^\s<>\]()`*]+", fix, text), repaired
 
 
 def sanitize_links(text: str) -> tuple[str, list[str]]:
@@ -111,8 +112,10 @@ def sanitize_links(text: str) -> tuple[str, list[str]]:
 
     # URL nue, y compris entre parenthèses simples « Titre (http://...) » ; seule la cible d'un lien Markdown
     # « ](http://...) », déjà vérifiée, est ignorée. Constaté avec Gemma 4 : « (http://localhost:8/seniors/navette) »
-    text = re.sub(r"(?<!\]\()https?://[^\s<>\]]+", bare, text)
+    # « ` » et « * » ne font pas partie de l'URL : ce sont des marques Markdown (`http://...`, **http://...**)
+    text = re.sub(r"(?<!\]\()https?://[^\s<>\]`*]+", bare, text)
     if removed:
+        text = re.sub(r"(?<!`)``(?!`)|(?<!\*)\*{4}(?!\*)", "", text)  # marques vidées par une URL retirée
         text = re.sub(r" ?\(\s*\)", "", text)  # parenthèses vidées par une URL retirée
     return text, removed
 
