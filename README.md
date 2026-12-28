@@ -347,6 +347,31 @@ onglet : l'identifiant de conversation est gardé dans le `sessionStorage` de l'
 modèle local peut varier légèrement d'une exécution à l'autre. À l'inverse, reposer la question dans la même
 conversation montre `recherche_de_repli` en action.
 
+### Évaluer les agents avec le vrai modèle
+
+Les tests simulent le LLM : ils vérifient le code, pas la qualité des réponses. `./run.sh eval` joue 20 conversations
+de référence avec le vrai modèle et envoie les scores à Langfuse.
+
+```bash
+./run.sh eval                             # tout le jeu : compter une dizaine de minutes avec un modèle local
+./run.sh eval piscine-fermeture           # une ou plusieurs questions
+./run.sh eval --nom "prompt Info v2"      # nommer l'exécution, pour la comparer à une autre
+./run.sh eval --local                     # sans Langfuse
+```
+
+- **Le jeu** est dans `evals/questions.json` : pour chaque question, la route, les faits, les pages et les outils
+  attendus. Il couvre les trois agents, les contradictions du site, les informations absentes, un signalement sans
+  e-mail, le hors-sujet et une tentative de détournement.
+- **Les scores** (`route`, `faits`, `sources`, `outils`, `interdits`, puis `reussite`) sont calculés par du code, donc
+  identiques pour une même réponse. `garde_fous` compte les corrections du harness : il montre lesquelles restent
+  utiles quand on change de modèle.
+- **Dans Langfuse** : jeu de données `valmont-reference`, une expérience par exécution, à comparer entre elles. Chaque
+  question donne sa trace complète, dans l'environnement `sdk-experiment`, à part de celles de la démo.
+- **Conditions fixes** : contenus de `data/jsonapi`, date du 22/12/2026, CRM temporaire. Le Drupal et le CRM de la démo
+  ne sont ni lus ni modifiés.
+- **Limite** : les faits sont cherchés mot à mot, avec quelques variantes. Une réponse juste mais formulée autrement
+  peut être notée 0 : lire la trace avant de conclure, puis compléter les variantes.
+
 ### Remettre Langfuse à zéro avant une démonstration
 
 Pour présenter une liste de traces vide, supprimer les conteneurs et les volumes de Langfuse, et eux seuls : Drupal,
@@ -798,6 +823,6 @@ Pour repartir de l'historique initial du CRM : `docker compose down -v` (ou supp
 - Réindexation incrémentale déclenchée à chaque publication (webhook ou hook Drupal).
 - Respect des droits d'accès (contenus réservés à certains publics).
 - Recherche hybride (vecteurs et mots-clés) via Search API ou Solr, déjà présents sur beaucoup de sites Drupal.
-- Évaluation automatique (jeu de questions de référence, RAGAS), à partir des traces Langfuse notées 👎.
+- Enrichir le jeu d'évaluation à partir des traces Langfuse notées 👎, et le rejouer en intégration continue.
 - Copilote Drupal : créer un brouillon (révision non publiée) à partir d'une proposition, validé par un humain.
 - Vrai connecteur CRM (Salesforce, HubSpot).

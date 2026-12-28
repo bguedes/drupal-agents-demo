@@ -39,6 +39,7 @@ def _memory_client():
 @pytest.fixture
 def langfuse_memory(monkeypatch, _memory_client):
     lf, exporter = _memory_client
+    lf.flush()  # spans du test précédent encore en attente d'envoi
     exporter.clear()
     monkeypatch.setattr(config, "LANGFUSE_PUBLIC_KEY", "pk-lf-test")
     monkeypatch.setattr(config, "LANGFUSE_SECRET_KEY", "sk-lf-test")
@@ -97,7 +98,7 @@ def test_warning_level_only_when_a_guardrail_corrects_the_model(langfuse_memory,
 def test_error_is_flagged_on_trace_and_reraised(langfuse_memory):
     lf, exporter = langfuse_memory
     with pytest.raises(RuntimeError):
-        with tracing.trace_turn("q", "citoyen", "t") as turn:
+        with tracing.trace_turn("q", "citoyen", "t"):
             raise RuntimeError("LM Studio arrêté")
     lf.flush()
     root = next(s for s in exporter.get_finished_spans() if s.name == "assistant-citoyen")
@@ -223,3 +224,14 @@ def test_guardrail_recording_failure_never_breaks_a_turn(langfuse_memory, monkey
     with tracing.trace_turn("q", "citoyen", "t"):
         monkeypatch.setattr(lf, "start_observation", broken)
         tracing.record_guardrail("liens_retires", "avant", "après")
+
+
+def test_turn_inside_an_experiment_joins_its_trace(langfuse_memory):
+    """scripts/evaluer.py : les scores de la question et la trace de l'agent sont au même endroit."""
+    lf, exporter = langfuse_memory
+    with lf.start_as_current_observation(name="experiment-item-run") as item:
+        with tracing.trace_turn("q", "citoyen", "t") as turn:
+            assert turn.trace_id == item.trace_id
+    lf.flush()
+    root = next(s for s in exporter.get_finished_spans() if s.name == "assistant-citoyen")
+    assert format(root.parent.span_id, "016x") == item.id

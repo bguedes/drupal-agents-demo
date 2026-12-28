@@ -62,9 +62,12 @@ def _start(question: str, mode: str, thread_id: str):
         from langfuse import Langfuse, propagate_attributes
         from langfuse.langchain import CallbackHandler
         lf = client()
-        trace_id = Langfuse.create_trace_id()
+        # Dans une expérience Langfuse (scripts/evaluer.py), le tour se range dans la trace de la question évaluée
+        current = lf.get_current_trace_id()
+        trace_id = current or Langfuse.create_trace_id()
         root = lf.start_as_current_observation(as_type="agent", name=f"assistant-{mode}",
-                                               trace_context={"trace_id": trace_id}, input={"question": question})
+                                               trace_context=None if current else {"trace_id": trace_id},
+                                               input={"question": question})
         attrs = propagate_attributes(user_id=mode, session_id=thread_id, tags=[mode], trace_name=f"assistant-{mode}")
         return trace_id, root, attrs, CallbackHandler
     except Exception:

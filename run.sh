@@ -6,6 +6,7 @@
 #   ./run.sh reindex : relit Drupal et reconstruit l'index de l'API en marche (Docker ou non)
 #   ./run.sh front   : site public React sur le port 5173 (demande ./run.sh api)
 #   ./run.sh test    : tests sans LLM
+#   ./run.sh eval    : évaluation avec le vrai modèle, scores dans Langfuse (options : scripts/evaluer.py)
 #   ./run.sh carte   : carte en 2D de l'index vectoriel (data/carte-index.html)
 #   ./run.sh demo-maire [retirer] : ajoute (ou retire) la page « Le maire et les adjoints » dans le Drupal Docker
 set -euo pipefail
@@ -43,11 +44,12 @@ case "${1:-api}" in
     ;;
   front) cd frontend && { [ -d node_modules ] || npm install; } && npm run dev ;;
   test) EMBED_MODEL=fake .venv/bin/python -m pytest tests -q ;;
+  eval) check_server; shift; .venv/bin/python scripts/evaluer.py "$@" ;;
   demo-maire)
     # MSYS_NO_PATHCONV : sous Git Bash (Windows), empêche la réécriture des chemins du conteneur
     MSYS_NO_PATHCONV=1 docker compose cp docker/drupal/demo_maire.php drupal:/tmp/demo_maire.php
     MSYS_NO_PATHCONV=1 docker compose exec -T drupal drush php:script /tmp/demo_maire.php -- ${2:-}
     echo "Puis réindexez : ./run.sh reindex"
     ;;
-  *) echo "Usage : ./run.sh [setup|api|reindex|cli|front|test|carte|demo-maire [retirer]]"; exit 1 ;;
+  *) echo "Usage : ./run.sh [setup|api|reindex|cli|front|test|eval|carte|demo-maire [retirer]]"; exit 1 ;;
 esac

@@ -690,12 +690,16 @@ sans réseau.
 | `test_content.py` | Règles d'affichage du site |
 | `test_tracing.py` | Langfuse désactivé, en panne, attributs de trace, score |
 | `test_openapi_export.py` | Fichiers générés à jour, générateur TypeScript |
+| `test_evaluation.py` | Calcul des scores de l'évaluation, cohérence du jeu de questions avec le site |
 | `test_init_env.py` | Création de `.env` et de ses secrets locaux |
 
 Le LLM est simulé par de petites classes qui implémentent `bind`, `bind_tools` et `invoke` : `ScriptedLLM` (une
 route, un appel d'outil, une réponse), `GivesUpLLM` (répond sans outil, pour tester la recherche de repli),
 `SelfCorrectingLLM` (se trompe d'arguments puis corrige), `EmailLLM`. On teste ainsi le comportement du harness
 face à une erreur précise du modèle, ce qu'un vrai modèle ne permet pas de reproduire à coup sûr.
+
+La qualité des réponses du vrai modèle se mesure à part, avec `./run.sh eval` (`scripts/evaluer.py`,
+`evals/questions.json`) : voir le README, « Évaluer les agents avec le vrai modèle ».
 
 Module Drupal : `node --test docker/drupal/tests/*.mjs` (flux SSE, Markdown, liens dangereux).
 
@@ -796,7 +800,7 @@ d'une collectivité.
 | Limite de débit en mémoire | Limite au niveau de la passerelle (nginx, API gateway) ou dans Redis |
 | CRM dans un fichier JSON | Connecteur vers le vrai CRM (Salesforce Service Cloud), avec le même schéma `Demande` en entrée |
 | Contenus lus en anonyme uniquement | Authentification JSON:API (OAuth) pour le copilote éditorial, qui pourrait lire les brouillons |
-| Qualité vérifiée par le scénario de démo | Jeu d'évaluation (questions, réponses attendues, sources) rejoué à chaque changement de prompt ou de modèle, scores dans Langfuse |
+| Évaluation lancée à la main (`./run.sh eval`, 20 questions) | Jeu enrichi avec les questions réelles notées 👎, rejoué à chaque changement de prompt ou de modèle |
 | Le copilote propose, le contributeur recopie | Création de révisions en brouillon dans Drupal, soumises au workflow de validation |
 
 ## 17. Questions fréquentes
