@@ -5,3 +5,4 @@ data/crm/
 data/carte-index.html
 .pytest_cache/
 CLAUDE.md
+.DS_Store
