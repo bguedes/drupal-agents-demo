@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from app import config, tools
 from app import graph as G
 from app.schemas import Demande, RouteDecision
-from app.tool_schemas import tool_argument_error
+from app.tool_errors import tool_argument_error
 
 
 # ---------------------------------------------------------------- étape 1 : routeur en sortie structurée
@@ -79,6 +79,35 @@ def test_tool_schemas_expose_allowed_values_to_the_model():
     assert set(params["required"]) == {"category", "description", "citizen_name", "citizen_email"}
     search = convert_to_openai_tool(tools.search_site)["function"]["parameters"]["properties"]
     assert "evenement" in search["content_type"]["enum"]
+
+
+ALL_TOOLS = {t.name: t for t in tools.CITIZEN_INFO_TOOLS + tools.DEMARCHES_TOOLS + tools.EDITORIAL_TOOLS}
+
+
+@pytest.mark.parametrize("name", sorted(ALL_TOOLS))
+def test_every_tool_argument_is_described_to_the_model(name):
+    params = convert_to_openai_tool(ALL_TOOLS[name])["function"]["parameters"]["properties"]
+    assert params and [arg for arg, spec in params.items() if not spec.get("description")] == []
+
+
+def test_route_is_described_to_the_model():
+    assert RouteDecision.model_json_schema()["properties"]["route"]["description"]
+
+
+@pytest.mark.parametrize("name, arg", [("search_site", "updated_after"), ("query_content", "updated_before"),
+                                       ("get_agenda", "start_date"), ("create_request", "citizen_email"),
+                                       ("get_request_status", "request_number")])
+def test_formats_are_sent_to_the_model(name, arg):
+    params = convert_to_openai_tool(ALL_TOOLS[name])["function"]["parameters"]["properties"]
+    assert params[arg].get("pattern")
+
+
+@pytest.mark.parametrize("bad_date", ["12/01/2026", "2026-1-5", "demain"])
+def test_date_arguments_keep_their_format_check(bad_date):
+    with pytest.raises(ValidationError) as exc:
+        tools.search_site.args_schema(query="cantine", updated_after=bad_date)
+    assert exc.value.errors()[0]["type"] == "string_pattern_mismatch"
+    assert tools.search_site.args_schema(query="cantine", updated_after=" 2026-01-05 ").updated_after == "2026-01-05"
 
 
 def test_common_variants_are_accepted_then_normalized():

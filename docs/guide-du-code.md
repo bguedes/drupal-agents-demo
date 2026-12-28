@@ -69,7 +69,7 @@ Les principes de conception se lisent partout dans le code :
 |---|---|---|
 | 1 | `app/graph.py` | Le cœur : état, routeur, boucle agent, garde-fous, exécution d'un tour. |
 | 2 | `app/tools.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
-| 3 | `app/tool_schemas.py`, `app/schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE. |
+| 3 | `app/tool_schemas.py`, `app/schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE. Détails : `app/tool_types.py`, `app/tool_errors.py`. |
 | 4 | `app/index.py` | Le découpage et la recherche sémantique filtrée. |
 | 5 | `app/drupal_client.py`, `app/content.py` | D'où viennent les données et comment elles sont mises en forme. |
 | 6 | `app/chat_stream.py`, `app/api.py` | Comment un tour du graphe devient un flux SSE, et la protection de l'API. |
@@ -315,11 +315,16 @@ Chaque échange qui traverse une frontière a un modèle Pydantic, défini une s
 
 ```python
 class CreateRequestArgs(BaseModel):
+    """Création d'une demande dans le CRM."""
     category: CategoryArg = Field(description="Catégorie de la demande.")      # Literal de 7 valeurs
     description: Text = Field(min_length=5, ...)
     citizen_name: Text = Field(min_length=2, ...)
-    citizen_email: Text = Field(pattern=EMAIL_PATTERN, ...)
+    citizen_email: EmailArg = Field(description="Adresse e-mail de l'usager.")
 ```
+
+Le fichier ne contient que des classes : chacune se lit comme le contrat entre le LLM et un outil. Les formats et la
+normalisation sont rangés dans des types nommés (`DateArg`, `EmailArg`, `CategoryArg`...) dans `app/tool_types.py`,
+et le message d'erreur renvoyé au modèle est construit dans `app/tool_errors.py`.
 
 Trois effets :
 

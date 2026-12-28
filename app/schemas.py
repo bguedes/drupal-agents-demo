@@ -33,7 +33,7 @@ class RouteDecision(BaseModel):
     """Réponse attendue du routeur."""
     model_config = ConfigDict(extra="forbid")  # additionalProperties: false, exigé par les schémas stricts
 
-    route: Route
+    route: Route = Field(description="Catégorie de la dernière demande de l'usager.")
 
 
 class Demande(BaseModel):

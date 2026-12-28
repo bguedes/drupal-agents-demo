@@ -27,7 +27,7 @@ from pydantic import ValidationError
 from . import config, tracing
 from .fr_dates import cited_dates, long_date, without_dates
 from .schemas import RouteDecision, slug
-from .tool_schemas import CONTENT_TYPE_ALIASES
+from .tool_types import CONTENT_TYPE_ALIASES
 from .tools import NEWER_NEWS
 
 log = logging.getLogger("valmont.graph")

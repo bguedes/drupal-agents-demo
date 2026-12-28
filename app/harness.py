@@ -24,7 +24,7 @@ from langgraph.prebuilt.tool_node import ToolInvocationError
 from pydantic import BaseModel, ValidationError
 
 from . import graph as G
-from .tool_schemas import tool_argument_error
+from .tool_errors import tool_argument_error
 from .tools import (CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
                     sanitize_phones, search_site)
 
@@ -112,7 +112,7 @@ class LiensEtTelephones(_CorrigeReponse):
 
 class ArgumentsRefuses(AgentMiddleware):
     """Arguments refusés par le schéma Pydantic de l'outil : le modèle reçoit l'explication de
-    tool_schemas.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
+    tool_errors.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
 
     def wrap_tool_call(self, request: ToolCallRequest, handler):
         call, schema = request.tool_call, getattr(request.tool, "args_schema", None)
