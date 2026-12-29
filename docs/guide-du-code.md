@@ -657,6 +657,65 @@ incrémente `INDEX_VERSION` quand les métadonnées indexées changent.
 bge-m3, multilingue et bon en français, servi par LM Studio via `/v1/embeddings`. Dans les tests,
 `EMBED_MODEL=fake` active `_FakeEmbeddings` : un hachage de mots, déterministe, sans serveur.
 
+### Exemple complet : la page de la cantine, du HTML à la recherche
+
+La page n°4, « Restauration scolaire et tarifs de la cantine » (`data/jsonapi/node--page.json`), suit toutes les étapes.
+Les valeurs ci-dessous ont été obtenues avec le vrai modèle bge-m3.
+
+**1. Le HTML de Drupal** (abrégé) :
+
+```html
+<p>Les 5 écoles élémentaires et maternelles de la ville disposent d'un restaurant scolaire. [...]</p>
+<h2>Tarifs 2024-2025</h2><p>Le prix du repas dépend du quotient familial : tranche A [...]</p>
+<h2>Inscription</h2><p>L'inscription se fait sur le Portail Famille avant le 15 juillet. [...]</p>
+```
+
+**2. Le texte** : `html_to_text` transforme les titres en `## ` et retire les autres balises.
+
+```
+Les 5 écoles élémentaires et maternelles de la ville disposent d'un restaurant scolaire. [...]
+## Tarifs 2024-2025
+Le prix du repas dépend du quotient familial : tranche A [...]
+## Inscription
+L'inscription se fait sur le Portail Famille avant le 15 juillet. [...]
+```
+
+**3. Le découpage** : `chunk_node` coupe avant chaque `## ` et place le titre de la page en tête de chaque extrait.
+
+| Extrait | Contenu après le titre de la page | Taille |
+|---|---|---|
+| `4-0` | Introduction | 219 caractères |
+| `4-1` | Tarifs 2024-2025 | 295 caractères |
+| `4-2` | Inscription | 277 caractères |
+
+L'identifiant est `nid-position`. Les trois extraits portent les mêmes métadonnées : `bundle=page`, `service=education`,
+`changed=2024-08-26` et l'URL de la page.
+
+**4. L'embedding** : chaque extrait devient un vecteur de 1 024 nombres, de longueur 1.
+
+```
+4-0 -> [-0.0049, 0.0226,  0.0120, 0.0187, -0.0203,  0.0032, ...]
+4-1 -> [-0.0182, 0.0153, -0.0130, 0.0102, -0.0165, -0.0043, ...]
+4-2 -> [-0.0030, 0.0248,  0.0097, 0.0373, -0.0389, -0.0410, ...]
+```
+
+Un nombre isolé n'a pas de sens : seule compte la proximité entre deux vecteurs.
+
+**5. La recherche** : la question est encodée par le même modèle, puis comparée aux extraits (similarité cosinus).
+
+| Question | `4-0` introduction | `4-1` tarifs | `4-2` inscription |
+|---|---|---|---|
+| Combien coûte un repas à l'école ? | 0,611 | **0,692** | 0,529 |
+| Comment inscrire mon enfant à la cantine ? | 0,534 | 0,523 | **0,684** |
+
+Dans les deux cas, l'extrait en gras est aussi le premier des 113 extraits du site. La même page répond à deux
+questions différentes, chaque fois avec le bon passage : c'est l'intérêt du découpage par section. La première question
+ne contient ni « tarif » ni « cantine » : la recherche porte sur le sens, pas sur les mots.
+
+**6. La limite** : pour le prix du repas, le premier résultat est la page des tarifs 2024-2025, périmée. L'actualité des
+tarifs 2026 n'arrive que deuxième (0,632), car un embedding mesure la ressemblance, pas la fraîcheur. Le garde-fou
+`actualite_plus_recente` compense : voir « Le cas des tarifs de la cantine » dans la partie 7.
+
 ## 9. La lecture de Drupal (`server/drupal_client.py` et `server/content.py`)
 
 ### Le client JSON:API
