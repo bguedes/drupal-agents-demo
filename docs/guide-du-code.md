@@ -541,7 +541,8 @@ Le routeur renvoie `route_secours=True`. `run_turn_traced` l'ajoute aux garde-fo
 
 ### Découpage
 
-`chunk_node` produit un extrait par section `<h2>` du corps, préfixé du titre de la page. Les sections d'une page
+`chunk_node` produit un extrait par section du corps (`html_to_text` ramène tous les titres HTML à `## `), préfixé
+du titre de la page. Les sections d'une page
 municipale (« Tarifs », « Pièces à fournir », « Horaires ») sont des unités de sens. Un découpage par nombre de
 caractères mélangerait deux sujets dans un même extrait. Le préfixe de titre garde le contexte : la section
 « Tarifs » de la cantine ne se confond pas avec celle du conservatoire.
@@ -549,6 +550,66 @@ caractères mélangerait deux sujets dans un même extrait. Le préfixe de titre
 Des extraits synthétiques sont ajoutés à partir des champs structurés : horaires, date et lieu d'un événement,
 numéro et date de parution du magazine. Ils rendent ces informations trouvables par une question en langage
 naturel (« quand a lieu le concert de Noël ? »), même quand le corps du texte ne les répète pas.
+
+#### Pourquoi pas un découpeur de LangChain ?
+
+Le projet n'utilise pas `langchain-text-splitters`. Les rédacteurs ont déjà découpé les pages avec des titres : une
+expression régulière suffit pour suivre cette structure. L'équivalent le plus proche serait
+`MarkdownHeaderTextSplitter` ou `HTMLHeaderTextSplitter`, qui ne produiraient pas les extraits synthétiques.
+
+Sur les données de la démo, 63 contenus donnent 113 extraits, de 203 caractères en médiane et 578 au maximum. Avec un
+`RecursiveCharacterTextSplitter` réglé à 1 000 caractères, aucun corps de page ne serait coupé (le plus long fait
+707 caractères) : on aurait un extrait par page, donc une recherche moins précise.
+
+Limite connue : rien ne borne la taille d'une section. Avec de vrais contenus, on ajouterait un découpage récursif sur
+les seules sections trop longues.
+
+#### Les techniques de LangChain et quand les utiliser
+
+| Famille | Classes | Quand les utiliser |
+|---|---|---|
+| Séparateur unique | `CharacterTextSplitter` | Texte très régulier. Un bloc sans séparateur peut dépasser la taille voulue |
+| Récursif | `RecursiveCharacterTextSplitter` | Choix par défaut recommandé par LangChain : paragraphe, puis ligne, puis mot |
+| Tokens | `TokenTextSplitter`, `SentenceTransformersTokenTextSplitter` | Limite stricte du modèle. Peut couper une phrase |
+| Phrases | `NLTKTextSplitter`, `SpacyTextSplitter`, `KonlpyTextSplitter` (coréen) | Textes rédigés, phrases à garder entières |
+| Markdown | `MarkdownHeaderTextSplitter`, `MarkdownTextSplitter` | Documentation, wiki. Le premier met les titres en métadonnées |
+| HTML | `HTMLHeaderTextSplitter`, `HTMLSectionSplitter`, `HTMLSemanticPreservingSplitter` | Pages web, CMS. Le dernier préserve tableaux et listes |
+| JSON | `RecursiveJsonSplitter` | Réponses d'API, configurations |
+| Code, LaTeX | `RecursiveCharacterTextSplitter.from_language`, `PythonCodeTextSplitter`, `LatexTextSplitter` | Code source, articles scientifiques |
+| Sémantique | `SemanticChunker` | Longs textes sans titres (transcriptions, comptes rendus) |
+
+- **Le découpage sémantique** calcule l'embedding des phrases et coupe quand le sujet change. Ici, il coûterait plus
+  cher et serait moins prévisible, pour retrouver des frontières que les titres donnent déjà. De plus,
+  `SemanticChunker` vient de `langchain-experimental`, un paquet dont l'arrêt est annoncé (vérifié en décembre 2026).
+- **Le découpage par sentiment** n'est pas une technique standard, et LangChain n'en propose pas. Le sentiment n'aide
+  pas à trouver un tarif. Il serait utile en métadonnée, sur des avis ou des transcriptions d'appels.
+- **Deux compléments au découpage** : chercher sur de petits extraits mais donner au modèle la section ou la page
+  entière (« parent-document ») ; faire ajouter par un LLM une phrase de contexte à chaque extrait (« contextual
+  retrieval »). Le préfixe de titre est une version simple et gratuite du second.
+
+#### Et pour des documents PDF ?
+
+La démo n'indexe aucun PDF. LangChain n'a pas de découpeur spécifique : on extrait d'abord le texte, puis on le découpe
+avec une des techniques ci-dessus. La qualité se joue à l'extraction, car un PDF décrit une mise en page : sauf s'il
+est balisé, il n'indique ni titres, ni paragraphes, ni tableaux.
+
+| Type de PDF | Extraction | Découpage |
+|---|---|---|
+| Texte simple, une colonne | `PyPDFLoader`, `PyMuPDFLoader` | `RecursiveCharacterTextSplitter` |
+| Titres, colonnes, tableaux | Docling, PyMuPDF4LLM ou Marker, vers Markdown | Par titres, puis récursif sur les sections trop longues |
+| Scanné | OCR (Tesseract, Azure Document Intelligence...) ou modèle de vision | Selon la structure retrouvée |
+| Schémas, formulaires complexes | Modèle de vision, page par page | Un extrait par page |
+
+Certains outils d'extraction ont leur propre découpage, qui s'appuie sur la structure retrouvée : `HybridChunker` chez
+Docling, `chunk_by_title` chez Unstructured.
+
+Points d'attention : une page n'est pas une unité de sens (une phrase peut continuer sur la suivante) ; un tableau
+reste entier, ou son en-tête est répété dans chaque extrait ; les en-têtes et pieds de page sont retirés avant le
+découpage ; le numéro de page est gardé en métadonnée pour citer la source.
+
+Pour indexer par exemple les délibérations du conseil municipal, Docling serait un bon candidat : il tourne en local, et
+son export Markdown se rapproche du format que `chunk_node` découpe déjà. Il faudrait ajouter une taille maximale par
+section et le numéro de page.
 
 ### Métadonnées et filtres
 
@@ -966,6 +1027,11 @@ quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : �
 La recherche de Drupal (Search API) est lexicale par défaut ; les usagers n'emploient pas les mots du site. En
 production, la bonne cible est hybride : Search API avec un moteur qui combine lexical et vectoriel. Le découpage
 par section et les filtres sur les métadonnées se transposent tels quels.
+
+**Pourquoi ne pas utiliser un découpeur de LangChain ?**
+Le CMS fournit déjà la structure éditoriale : une section, un extrait. Sur des documents sans titres, le point de départ
+serait le découpage récursif, et le sémantique seulement si l'évaluation montre un gain. Sur des PDF, on choisit
+d'abord l'extracteur, ensuite le découpeur. Détails dans la partie 8.
 
 **Pourquoi un cache, Drupal n'est-il pas assez rapide ?**
 Le cache n'est pas là parce que Drupal est lent. Il évite de relire tout le site à chaque requête, protège la démo
