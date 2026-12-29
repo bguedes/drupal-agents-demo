@@ -136,7 +136,8 @@ class LiensInconnusRetires(_TexteVerifie):
 
 
 class TelephonesVerifies(_TexteVerifie):
-    """telephone_corrige : un numéro absent du site est complété s'il est tronqué sans ambiguïté, sinon retiré."""
+    """telephone_corrige : un numéro absent du site est complété s'il est tronqué sans ambiguïté, remplacé par
+    l'accueil de la mairie s'il peut désigner plusieurs services, retiré s'il est inconnu."""
     cle, verifier = "telephones_corriges", staticmethod(sanitize_phones)
 
 

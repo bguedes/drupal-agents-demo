@@ -1,4 +1,4 @@
-"""Prototype middleware (server/harness.py) : l'agent Info est un sous-graphe create_agent (LLM simulé, sans réseau)."""
+"""Agents et middlewares (server/harness.py) : l'agent Info est un sous-graphe create_agent (LLM simulé, sans réseau)."""
 from langchain_core.messages import AIMessage, ToolMessage
 
 from server import graph as G

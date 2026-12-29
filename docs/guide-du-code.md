@@ -10,14 +10,14 @@ Sommaire :
 1. [Vue d'ensemble](#1-vue-densemble)
 2. [Ordre de lecture conseillé](#2-ordre-de-lecture-conseillé)
 3. [Parcours complet d'une question](#3-parcours-complet-dune-question)
-4. [Le graphe LangGraph](#4-le-graphe-langgraph-appgraphpy)
-5. [Les outils](#5-les-outils-apptoolspy)
+4. [Le graphe LangGraph](#4-le-graphe-langgraph-servergraphpy)
+5. [Les outils](#5-les-outils-servertoolspy)
 6. [Les contrats Pydantic](#6-les-contrats-pydantic)
 7. [Le harness : garde-fous déterministes](#7-le-harness--garde-fous-déterministes)
-8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-appindexpy)
-9. [La lecture de Drupal](#9-la-lecture-de-drupal-appdrupal_clientpy-et-appcontentpy)
-10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-appapipy-et-appchat_streampy)
-11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-apptracingpy)
+8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-serverindexpy)
+9. [La lecture de Drupal](#9-la-lecture-de-drupal-serverdrupal_clientpy-et-servercontentpy)
+10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-serverapipy-et-serverchat_streampy)
+11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-servertracingpy)
 12. [Le site React](#12-le-site-react-frontend)
 13. [L'infrastructure Docker](#13-linfrastructure-docker)
 14. [La stratégie de test](#14-la-stratégie-de-test)
@@ -54,14 +54,15 @@ flowchart LR
 Les principes de conception se lisent partout dans le code :
 
 1. **Un outil correspond à une source de données ou à une capacité, pas à un type de question.** Trois ou quatre
-   outils par agent au maximum : un modèle de 14 milliards de paramètres choisit mal au-delà.
+   outils par agent au maximum : un modèle de 12 à 14 milliards de paramètres choisit mal au-delà.
 2. **Les descriptions d'outils guident plus le modèle que le prompt.** Elles disent quand ne pas utiliser l'outil,
    et un résultat vide explique pourquoi et oriente vers le bon outil.
 3. **Les faits viennent du code.** Dates, champs structurés, contrôles éditoriaux sont calculés, jamais laissés au
    modèle.
-4. **Un harness entoure le modèle.** Des garde-fous déterministes corrigent ses erreurs connues, et chacun est
-   visible dans la trace.
-5. **Tout se teste hors ligne**, avec un LLM simulé et des embeddings factices.
+4. **Un harness entoure le modèle.** Des garde-fous déterministes, écrits en middlewares LangChain, corrigent ses
+   erreurs connues, et chacun est visible dans la trace.
+5. **Tout se teste hors ligne**, avec un LLM simulé et des embeddings factices. La qualité des réponses se mesure à
+   part, avec le vrai modèle et des conversations de référence.
 
 ## 2. Ordre de lecture conseillé
 
@@ -69,20 +70,22 @@ Les principes de conception se lisent partout dans le code :
 |---|---|---|
 | 1 | `server/graph.py`, `server/harness.py`, `server/guardrails.py` | Le cœur : état, routeur, exécution d'un tour ; agents et middlewares ; règles des garde-fous. |
 | 2 | `server/tools.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
-| 3 | `server/tool_schemas.py`, `server/schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE. Détails : `server/tool_types.py`, `server/tool_errors.py`. |
+| 3 | `server/tool_schemas.py`, `server/schemas.py`, `server/api_schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE, requêtes et réponses de l'API. Détails : `server/tool_types.py`, `server/tool_errors.py`. |
 | 4 | `server/index.py` | Le découpage et la recherche sémantique filtrée. |
 | 5 | `server/drupal_client.py`, `server/content.py` | D'où viennent les données et comment elles sont mises en forme. |
 | 6 | `server/chat_stream.py`, `server/api.py` | Comment un tour du graphe devient un flux SSE, et la protection de l'API. |
 | 7 | `server/tracing.py` | L'observabilité, sans jamais devenir un point de panne. |
 | 8 | `frontend/src/api/` | Le client du flux SSE et les types générés. |
-| 9 | `tests/` | Les tests documentent les comportements attendus, garde-fous compris. |
+| 9 | `tests/`, `evals/questions.json` | Les tests documentent les comportements attendus, garde-fous compris ; le jeu d'évaluation, les réponses attendues du vrai modèle. |
+
+Point d'entrée du serveur : `uvicorn server.api:app`, l'objet `app` de `server/api.py`.
 
 Modules secondaires : `server/config.py` (variables d'environnement, lecture de `.env`), `server/llm.py` (fabrique des
 modèles), `server/fr_dates.py` (dates en français), `server/cli.py` (ligne de commande avec trace).
 
 ## 3. Parcours complet d'une question
 
-Exemple : un usager tape « Quels sont les horaires de la piscine le dimanche ? » dans le site.
+Exemple : un usager tape « Quels sont les horaires de la médiathèque ? » dans le site.
 
 ```mermaid
 sequenceDiagram
@@ -96,19 +99,20 @@ sequenceDiagram
     A->>A: validation Pydantic, limite de débit, créneau LLM
     A->>W: démarre le tour
     A-->>F: event: start
-    W->>G: graph.stream(..., stream_mode="updates")
+    W->>G: graph.stream(..., stream_mode="updates", subgraphs=True)
     G->>L: routeur (sortie structurée RouteDecision)
     L-->>G: {"route": "info"}
     W-->>F: event: route
     G->>L: agent Info + 4 outils
-    L-->>G: appel get_opening_hours(service="piscine")
+    L-->>G: appel get_opening_hours(service="médiathèque")
     W-->>F: event: tool_call
-    G->>O: ToolNode valide les arguments puis exécute
+    G->>G: middleware : arguments validés par le schéma
+    G->>O: exécution de l'outil
     O-->>G: horaires lus dans le champ Drupal
     W-->>F: event: tool_result
     G->>L: agent Info avec le résultat
     L-->>G: réponse finale
-    G->>G: garde-fou des liens
+    G->>G: middlewares : liens et téléphones vérifiés
     W-->>F: event: answer {answer, trace_id}
 ```
 
@@ -117,23 +121,25 @@ sequenceDiagram
 1. **Le site** (`frontend/src/api/site.ts`) envoie un `POST /api/chat` avec la question et, s'il en a un,
    l'identifiant de conversation gardé dans le `sessionStorage`. `EventSource` ne sait faire que des `GET` :
    le flux est donc lu à la main dans `frontend/src/api/sse.ts`.
-2. **L'API** (`server/api.py`, fonction `chat`) valide la requête avec le modèle `ChatRequest` : question de 1 à
-   1000 caractères, identifiant de conversation au format uuid4 hexadécimal. Le mode éditorial exige le jeton
-   interne. Ensuite viennent la limite de débit par adresse IP (`RateLimiter`, fenêtre glissante d'une minute) et
+2. **L'API** (`server/api.py`, fonction `chat`) valide la requête avec le modèle `ChatRequest`
+   (`server/api_schemas.py`) : question de 1 à 1000 caractères, identifiant de conversation au format uuid4
+   hexadécimal. Le mode éditorial exige le jeton interne. Ensuite viennent la limite de débit par adresse IP (`RateLimiter`, fenêtre glissante d'une minute) et
    un créneau parmi `CHAT_CONCURRENCY` (deux par défaut) : un LLM local sur une carte graphique ne sert pas dix
    requêtes à la fois.
 3. **`chat_stream.stream_turn`** démarre un thread qui exécute le tour et renvoie un générateur. Le thread pousse
    les événements dans une file ; le générateur les lit et les écrit au format SSE. Toutes les 15 secondes sans
    événement, il envoie un commentaire `: ping` pour que les proxys ne coupent pas la connexion.
-4. **`graph.run_turn_traced`** ouvre la trace Langfuse, puis appelle `graph.stream` en mode `updates` : chaque
-   nœud qui termine renvoie sa mise à jour de l'état. Chaque route, message ou garde-fou est transmis au rappel
+4. **`graph.run_turn_traced`** ouvre la trace Langfuse, puis appelle `graph.stream` en mode `updates`, sous-graphes
+   compris : chaque étape qui se termine, y compris à l'intérieur d'un agent, renvoie sa mise à jour de l'état. Chaque route, message ou garde-fou est transmis au rappel
    `on_event`, que `chat_stream.step_events` traduit en événements SSE typés.
 5. **Le routeur** classe la question en `info`, `demarche` ou `hors_sujet`, en sortie structurée.
 6. **L'agent Info** appelle le modèle avec ses quatre outils. Le modèle choisit `get_opening_hours`, un raccourci
-   qui lit le champ Drupal `field_horaires` : l'horaire est exact, il ne dépend pas de la qualité de la recherche.
-7. **Le `ToolNode`** valide les arguments avec le schéma Pydantic de l'outil, exécute l'outil et ajoute un
-   `ToolMessage` à l'état. Le graphe revient à l'agent.
-8. **L'agent** répond sans appeler d'outil. Avant de rendre la main, le harness retire les liens inventés.
+   qui lit le champ Drupal `field_horaires` : l'horaire est exact, il ne dépend pas de la qualité de la recherche. Si
+   l'usager cite un jour, le modèle le passe dans `day`, et le code vérifie qu'aucune fermeture ne le concerne.
+7. **L'étape `tools` de l'agent** : le middleware `ArgumentsRefuses` valide les arguments avec le schéma Pydantic de
+   l'outil, puis l'outil s'exécute et un `ToolMessage` s'ajoute à l'état. La main revient au modèle.
+8. **L'agent** répond sans appeler d'outil. Avant de rendre la main, les middlewares vérifient les liens et les
+   numéros de téléphone de la réponse.
 9. **L'API** rend les liens relatifs (le site React sert les pages sous leur alias) et envoie l'événement `answer`.
    Il contient l'identifiant de trace, qui servira au retour 👍 / 👎 (`POST /api/feedback`, enregistré comme score
    Langfuse).
@@ -157,35 +163,41 @@ ajoute. Les autres clés sont remplacées à chaque écriture.
 
 ```mermaid
 flowchart TD
-    S((START)) -->|mode éditorial| E[agent_editorial]
+    S((START)) -->|mode éditorial| E
     S -->|mode citoyen| R[routeur]
-    R -->|info| AI[agent_info]
-    R -->|demarche| AD[agent_demarches]
+    R -->|info| AI
+    R -->|demarche| AD
     R -->|hors_sujet| H[hors_sujet] --> X((END))
-    AI -->|appels d'outils| OI[outils_info] --> AI
-    AD -->|appels d'outils| OD[outils_demarches] --> AD
-    E -->|appels d'outils| OE[outils_editorial] --> E
-    AI -->|réponse| X
-    AD -->|réponse| X
-    E -->|réponse| X
+    subgraph AI[agent_info]
+        M1[model] <--> T1[tools]
+    end
+    subgraph AD[agent_demarches]
+        M2[model] <--> T2[tools]
+    end
+    subgraph E[agent_editorial]
+        M3[model] <--> T3[tools]
+    end
+    AI --> X
+    AD --> X
+    E --> X
 ```
 
 `build_graph` construit ce graphe. Points à remarquer :
 
 - **Un routeur suivi d'agents spécialisés, pas un agent unique avec tous les outils.** Avec neuf outils, un modèle
-  de 14B se tromperait d'outil bien plus souvent. Chaque agent a un prompt court et trois ou quatre outils.
+  de 12 à 14B se tromperait d'outil bien plus souvent. Chaque agent a un prompt court et trois ou quatre outils.
   `search_site` est partagé par l'agent Info et l'agent Démarches, qui peut vérifier sur le site comment une
   demande est traitée.
-- **Chaque agent est une boucle ReAct explicite** : nœud agent, puis `_needs_tools` décide entre le `ToolNode` et
-  `END`. On aurait pu utiliser `create_react_agent`. La boucle est écrite à la main parce que les garde-fous
-  s'insèrent dans le nœud agent, entre la réponse du modèle et sa publication dans l'état.
+- **Chaque agent est un sous-graphe `create_agent`** (LangChain v1) : la boucle « modèle, outils, modèle » est fournie
+  par la bibliothèque, et les garde-fous s'y insèrent en middlewares (`server/harness.py`). La première version de la
+  démo écrivait cette boucle à la main ; le graphe extérieur (routeur, modes, hors-sujet) reste explicite.
 - **Le mode éditorial court-circuite le routeur** : l'arête conditionnelle depuis `START` lit `state["mode"]`.
 - **La mémoire** est un `MemorySaver`. L'identifiant de fil vaut `f"{mode}-{thread_id}"` : une conversation
-  citoyenne et une conversation éditoriale ne partagent jamais leur historique. `recursion_limit` vaut 20, ce qui
-  borne une boucle d'outils qui ne finirait pas.
-- **La fenêtre de contexte** est gérée par `recent_messages` : les 14 derniers messages, sans commencer par un
-  `ToolMessage` orphelin (un résultat d'outil sans l'appel qui le précède ferait rejeter la requête par l'API
-  OpenAI).
+  citoyenne et une conversation éditoriale ne partagent jamais leur historique. `recursion_limit` vaut 20, soit dix
+  appels au modèle par agent, ce qui borne une boucle d'outils qui ne finirait pas.
+- **La fenêtre de contexte** est gérée par `recent_messages`, appliquée par le middleware `FenetreHistorique` : les 14
+  derniers messages, sans commencer par un `ToolMessage` orphelin (un résultat d'outil sans l'appel qui le précède
+  ferait rejeter la requête par l'API OpenAI). L'état garde toute la conversation : seul l'appel au modèle est réduit.
 
 ### Le routeur
 
@@ -212,19 +224,33 @@ Pourquoi `bind(response_format=...)` plutôt que `with_structured_output` ? Pour
 le message brut reste disponible pour la validation tolérante, et un échec ne lève pas d'exception au milieu du
 graphe. Il devient un repli visible.
 
-### Le nœud agent
+### Les agents (`server/harness.py`)
 
-`_agent(prompt, tools, fallback_search=False, email_check=False)` fabrique le nœud. Son déroulé :
+`info_agent`, `demarches_agent` et `editorial_agent` appellent `create_agent` avec un prompt, des outils et une liste
+ordonnée de middlewares. Un middleware enveloppe l'appel au modèle (`wrap_model_call`) ou à un outil
+(`wrap_tool_call`) : il peut modifier la requête, corriger la réponse, ou rappeler le modèle.
 
-1. `llm().bind_tools(tools)` puis `invoke([SystemMessage(prompt)] + recent_messages(messages))`.
-2. Si `email_check` (agent Démarches) : contrôle de provenance de l'adresse e-mail.
-3. Si `fallback_search` (agent Info) : recherche de repli quand le modèle conclut sans avoir lu le site.
-4. Pour toute réponse finale : retrait des liens inventés.
-5. Renvoie `{"messages": extra + [response]}`, où `extra` contient les messages ajoutés par le harness. Ils
-   entrent dans l'état, donc dans la mémoire et dans la trace.
+L'ordre de la liste compte : le premier middleware est le plus extérieur. Il voit la requête en premier et la réponse en
+dernier.
 
-Les garde-fous sont activés par agent : `fallback_search` n'a de sens que pour l'agent Info, `email_check` que pour
-l'agent Démarches.
+| Agent | Middlewares, de l'extérieur vers le modèle |
+|---|---|
+| Info | `FenetreHistorique`, réponse finale, `RechercheDeRepli`, communs |
+| Démarches | `FenetreHistorique`, réponse finale, `EmailNonFourni`, communs |
+| Éditorial | `FenetreHistorique`, `DonneesNonSourcees`, réponse finale, communs |
+
+- **Réponse finale** : `TelephonesVerifies`, `LiensInconnusRetires`, `LiensRepares`, `BlocsOutilRetires`. La réponse du
+  modèle les traverse dans l'autre sens : les faux blocs d'outil sont retirés, les liens réparés, puis les liens encore
+  inconnus retirés, et enfin les téléphones vérifiés.
+- **Communs** : `DatesDeMois`, `FiltresNonDemandes`, `AppelOutilEcritEnTexte` corrigent les appels d'outils demandés par
+  le modèle ; `ArgumentsRefuses` valide leurs arguments juste avant l'exécution.
+
+Presque tous les garde-fous héritent de `_CorrigeReponse` : une méthode `corriger` reçoit la réponse du modèle et rend
+la réponse corrigée. La classe de base compare l'avant et l'après, et enregistre chaque correction dans Langfuse. Seuls
+`RechercheDeRepli` et `EmailNonFourni` sont plus longs, parce qu'ils rappellent le modèle.
+
+Les messages ajoutés par le harness (recherche de repli, refus d'une adresse) entrent dans l'état, donc dans la mémoire
+et dans la trace.
 
 ### Les prompts
 
@@ -243,12 +269,16 @@ with tracing.trace_turn(question, mode, thread_id) as trace:
     cfg = {"configurable": {"thread_id": f"{mode}-{thread_id}"}, "recursion_limit": 20}
     if trace.callbacks:
         cfg["callbacks"] = trace.callbacks          # callback Langfuse
-    for update in graph.stream({"messages": [HumanMessage(question)], "mode": mode}, cfg,
-                               stream_mode="updates"):
+    for namespace, update in graph.stream({"messages": [HumanMessage(question)], "mode": mode}, cfg,
+                                          stream_mode="updates", subgraphs=True):
         ...   # route -> on_event ; garde-fous -> trace ; messages -> on_event ; dernière réponse
 ```
 
-Il renvoie un `TurnResult(answer, trace_id)` immuable. Le rappel `on_event(node, item)` reçoit trois types
+`subgraphs=True` donne les étapes internes de chaque agent. `_step_name` leur rend un nom lisible pour le site et le
+terminal : `model` devient `agent_info` et `tools` devient `outils_info`. Dans Langfuse, elles gardent leur nom
+d'origine, rangées sous l'agent.
+
+`run_turn_traced` renvoie un `TurnResult(answer, trace_id)` immuable. Le rappel `on_event(node, item)` reçoit trois types
 d'éléments : une chaîne (la route), un `GuardrailNotice` (garde-fou déclenché hors d'un message, celui du
 routeur), ou un message LangChain. Chaque interface les affiche à sa façon : `chat_stream.step_events` en SSE,
 `cli.trace` dans le terminal.
@@ -280,7 +310,8 @@ schéma Pydantic comme paramètres (valeurs permises, formats, descriptions de c
   le contexte.
 - **Raccourcis métier : `get_opening_hours`, `get_agenda`.** Gardés exprès pour les questions les plus fréquentes,
   avec des données structurées exactes : le champ horaires, les dates de début et de fin des événements. Ce sont
-  des exceptions assumées à la règle « un outil par source de données ».
+  des exceptions assumées à la règle « un outil par source de données ». `get_opening_hours` tient aussi compte des
+  fermetures exceptionnelles, voir [plus bas](#les-fermetures-exceptionnelles).
 - **Actions : `create_request`, `get_request_status`.** Elles ont des effets et des règles. `create_request`
   écrit sous verrou (`_crm_lock`, plusieurs tours tournent en parallèle dans l'API) et de façon atomique :
   écriture dans un fichier `.tmp` puis `os.replace`, pour qu'un fichier à moitié écrit ne soit jamais relu. Le
@@ -291,6 +322,22 @@ schéma Pydantic comme paramètres (valeurs permises, formats, descriptions de c
   la meta description absente ou trop longue sont des calculs Python. `compare_sources` rassemble ce que le site
   dit d'un sujet, regroupé par contenu et trié du plus récent au plus ancien : le modèle n'a plus qu'à lire et
   rédiger, ce qu'il fait bien.
+
+### Les fermetures exceptionnelles
+
+Une fermeture est annoncée par une actualité, alors que le champ horaires de la page garde les horaires habituels.
+Constaté en réel avec Gemma 4 : « la piscine est ouverte demain, de 10h à 19h. Cependant, elle est fermée », puis
+« elle ne sera donc pas ouverte le 6 janvier », deux jours après la réouverture. Le code fait donc la comparaison :
+
+1. `closures` cherche les actualités plus récentes que la page, qui partagent une étiquette avec elle, dont le titre
+   annonce une fermeture et qui ne sont pas terminées ;
+2. `closure_period` lit la période (« du 21 décembre 2026 au 4 janvier 2027 ») avec `fr_dates.cited_periods` ;
+3. si l'usager cite un jour, le modèle le passe dans l'argument facultatif `day` : l'outil répond « FERMÉ le… », ou
+   donne les horaires habituels en précisant qu'aucune fermeture ne concerne ce jour ;
+4. sans jour, la fermeture est donnée en premier, puis les horaires habituels avec les dates où ils s'appliquent.
+
+L'ajout est signalé par le garde-fou `actualite_plus_recente`. Limite : une fermeture écrite autrement (« fermée
+samedi ») est transmise telle quelle au modèle, sans comparaison de dates.
 
 ### Le cache des contenus
 
@@ -334,7 +381,7 @@ Trois effets :
    stricte : « État civil » devient `etat_civil`, « Actualités » devient `article`, un numéro de demande en
    minuscules passe en majuscules. On évite ainsi un aller-retour inutile avec le modèle.
 3. **Un argument invalide est refusé avant l'exécution,** avec un message que le modèle peut exploiter. Le
-   `ToolNode` reçoit `handle_tool_errors=tool_argument_error` :
+   middleware `ArgumentsRefuses` valide les arguments, et `tool_argument_error` écrit le message :
 
    ```text
    Arguments refusés pour l'outil create_request :
@@ -344,8 +391,8 @@ Trois effets :
    ```
 
    Le message part en `ToolMessage` avec `status="error"`. En réel, Qwen2.5 corrige son appel au tour suivant.
-   L'annotation du gestionnaire (`ToolInvocationError`) limite la capture aux erreurs d'arguments : une vraie
-   panne dans un outil remonte normalement et n'est pas présentée au modèle comme une erreur de sa part.
+   Seules les erreurs d'arguments sont traitées ainsi : une vraie panne dans un outil remonte normalement et n'est pas
+   présentée au modèle comme une erreur de sa part. Le refus est enregistré dans Langfuse (`arguments_refuses`).
 
 `get_agenda` garde une conversion de date avec `try/except` en plus du schéma : l'expression régulière accepte
 `2026-13-45`, que seul `strptime` refuse.
@@ -360,11 +407,24 @@ Trois effets :
   `AnswerEvent`, `ErrorEvent`, réunis dans `SSE_EVENTS`. `chat_stream.sse()` refuse d'envoyer un événement dont
   le modèle ne correspond pas à son nom.
 
+### Requêtes et réponses de l'API (`server/api_schemas.py`)
+
+`ChatRequest`, `FeedbackRequest`, `Page`, `DetailOut`, `EventPage`... : ce que l'API accepte et renvoie. `server/api.py` ne
+contient que les routes, la sécurité et les limites de débit.
+
+Trois fichiers de schémas, donc, un par frontière :
+
+| Fichier | Contrat entre |
+|---|---|
+| `server/api_schemas.py` | l'API et ses clients (site React, module Drupal) |
+| `server/tool_schemas.py` | le modèle et les outils |
+| `server/schemas.py` | le routeur, le CRM et les événements du chat |
+
 ### Du modèle Pydantic au type TypeScript
 
 ```mermaid
 flowchart LR
-    P[Modèles Pydantic<br/>api.py, schemas.py] --> O[app.openapi<br/>+ événements SSE]
+    P[Modèles Pydantic<br/>api_schemas.py, schemas.py] --> O[app.openapi<br/>+ événements SSE]
     O --> J[frontend/openapi.json]
     O --> T[scripts/openapi_ts.py]
     T --> S[frontend/src/api/schema.gen.ts]
@@ -385,6 +445,14 @@ Le modèle se trompe de façon prévisible. Chaque erreur observée en réel a r
 visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et niveau `WARNING` dans Langfuse ;
 `actualite_plus_recente`, simple complément de recherche, n'a que le tag).
 
+Le code sépare trois questions :
+
+| Fichier | Question |
+|---|---|
+| `server/guardrails.py` (et `server/tools.py` pour les liens et les téléphones) | **Quoi** vérifier et comment corriger : des fonctions sans dépendance au graphe |
+| `server/harness.py` | **Quand** : les middlewares et leur ordre, agent par agent |
+| `server/tracing.py` (`record_guardrail`) | **Trace** : ce que le modèle avait produit, ce que le harness en a fait |
+
 | Garde-fou | Agent | Erreur du modèle | Réaction du harness |
 |---|---|---|---|
 | `routage_de_secours` | routeur | Sortie structurée absente ou invalide, serveur indisponible | Route choisie par des règles |
@@ -394,11 +462,14 @@ visible dans la trace (événement SSE `guardrail`, ligne de commande, tag et ni
 | `filtre_non_demande` | Info, Démarches, Éditorial | Ajoute à `search_site` un filtre que l'usager n'a pas demandé, ou choisit lui-même le seuil d'ancienneté de `list_stale_content` (6 mois au lieu de la politique du site) | Le filtre ou le seuil est retiré avant l'appel ; l'outil applique `STALE_MONTHS` (12 mois) et l'annonce |
 | `appel_outil_repare` | tous | Écrit l'appel d'outil dans le texte de sa réponse (marqueur `<tool_call>` abîmé par la quantification), que le serveur ne reconnaît pas | L'appel est converti en vrai appel et exécuté |
 | `donnee_non_sourcee` | Éditorial | Écrit dans sa proposition une date qu'aucune source du tour ne contient (années décalées sur une page à mettre à jour) | Avertissement ajouté à la réponse, texte proposé inchangé |
-| `telephone_corrige` | tous | Cite un numéro de téléphone tronqué ou absent du site | Numéro complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré |
+| `telephone_corrige` | tous | Cite un numéro de téléphone tronqué ou absent du site | Numéro tronqué : complété s'il ne peut correspondre qu'à un seul numéro du site, remplacé par l'accueil de la mairie s'il peut en désigner plusieurs. Numéro inconnu : retiré |
 | `date_corrigee` | tous | Filtre « depuis octobre » sur une mauvaise année (`updated_after`) | Date recalculée : le plus récent mois d'octobre passé |
 | `bloc_outil_retire` | tous | Ajoute à sa réponse un faux bloc `<tool_response>` (données inventées présentées comme un résultat d'outil) | Bloc retiré de la réponse |
 | `lien_repare` | tous | Abîme l'adresse d'un lien réel dans une longue liste (« localhost:801 » au lieu de « localhost:8081 ») | Lien remplacé par la page du site qui a le même chemin, s'il n'y en a qu'une ; sinon retiré par `liens_retires` |
-| `actualite_plus_recente` | `search_site` | (classement) Une page ancienne passe devant l'actualité qui la corrige | L'actualité liée par la taxonomie est ajoutée après la page |
+| `actualite_plus_recente` | outils `search_site` et `get_opening_hours` | (classement) Une page ancienne passe devant l'actualité qui la corrige, ou ses horaires ignorent une fermeture exceptionnelle | L'actualité liée par la taxonomie est ajoutée au résultat |
+
+Un appel refusé par son schéma apparaît aussi dans Langfuse, sous le nom `arguments_refuses`, mais sans tag : le modèle se
+corrige lui-même au tour suivant.
 
 ### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur
 
@@ -429,13 +500,13 @@ page périmée, et une référence entre contenus (champ « contenu mis à jour 
 garde-fou se déclenche si aucun `search_site` n'a abouti et que les autres outils n'ont rien trouvé, ou ont été
 refusés par leur schéma (`status == "error"`). Le harness fabrique alors un `AIMessage` avec un appel à
 `search_site`, marqué `repli_harness`, puis le `ToolMessage` correspondant, et rappelle le modèle avec ces deux
-messages. Pour le modèle, c'est comme s'il avait lui-même cherché. Pour la trace, l'appel est attribué au harness.
+messages (middleware `RechercheDeRepli`). Pour le modèle, c'est comme s'il avait lui-même cherché. Pour la trace, l'appel est attribué au harness.
 
-### Liens vérifiés
+### Liens et téléphones vérifiés
 
-`sanitize_links` compare chaque URL de la réponse finale à la liste des contenus réels (`known_urls`). Un lien
+`repair_links` répare d'abord un lien abîmé dont le chemin désigne une seule page du site. `sanitize_links` compare ensuite chaque URL de la réponse finale à la liste des contenus réels (`known_urls`). Un lien
 Markdown inconnu devient son libellé ; une URL nue inconnue est supprimée. Les liens retirés sont rangés dans
-`response_metadata["liens_retires"]`.
+`response_metadata["liens_retires"]`. `sanitize_phones` fait de même avec les numéros de téléphone du site.
 
 ### E-mail fourni par l'usager
 
@@ -456,13 +527,14 @@ La demande n'est jamais créée avec une adresse que l'usager n'a pas écrite.
 Le routeur renvoie `route_secours=True`. `run_turn_traced` l'ajoute aux garde-fous de la trace et émet un
 `GuardrailNotice`, car il n'y a pas de message d'agent qui puisse porter l'information.
 
-### Pourquoi ces garde-fous sont dans le graphe
+### Pourquoi ces garde-fous sont dans la boucle de l'agent
 
 - Ils agissent avant que la réponse n'entre dans l'état : la mémoire de la conversation ne contient jamais un
   lien inventé, ni une demande créée avec une fausse adresse.
 - Ils produisent des messages : le modèle voit ce que le harness a fait et le prend en compte au tour suivant.
-- Ils sont déterministes et testés unitairement avec un LLM simulé (`tests/test_offline.py`,
-  `tests/test_schemas.py`, `tests/test_guardrail_email.py`).
+- Ils sont déterministes et testés avec un LLM simulé (`tests/test_guardrail*.py`, `tests/test_harness_middleware.py`,
+  `tests/test_offline.py`).
+- Ils sont indépendants : on en ajoute, retire ou déplace un en changeant une liste dans `server/harness.py`.
 
 ## 8. La recherche : index vectoriel (`server/index.py`)
 
@@ -604,7 +676,7 @@ Un tour égale une trace :
 | tags | mode, route choisie, `garde-fou:<nom>` pour chaque garde-fou déclenché |
 | metadata | route et garde-fous |
 | niveau | `WARNING` si un garde-fou s'est déclenché (sauf `actualite_plus_recente` seul), `ERROR` si le tour a échoué |
-| enfants | nœuds LangGraph, appels au LLM (prompt, outils proposés, réponse, jetons), outils |
+| enfants | étapes LangGraph, appels au LLM (prompt, outils proposés, réponse, jetons), outils, et une observation `guardrail` par garde-fou déclenché |
 | score | `retour-usager`, booléen, depuis le bouton 👍 / 👎 |
 
 Les enfants viennent du `CallbackHandler` LangChain de Langfuse, passé dans la configuration de `graph.stream`.
@@ -614,8 +686,15 @@ L'observation racine est ouverte par `trace_turn`, un gestionnaire de contexte q
 - **Langfuse n'est jamais un point de panne** : chaque appel au SDK est protégé. Les contextes sont empilés dans un
   `ExitStack` fermé « silencieusement », pour qu'une erreur de Langfuse à la fermeture ne masque pas la réponse.
 
+Chaque garde-fou déclenché devient une observation `guardrail` (`record_guardrail`), rangée sous l'étape où il agit :
+en entrée ce que le modèle avait produit, en sortie ce que le harness en a fait. On voit donc la correction, pas
+seulement son nom.
+
 Le retour 👍 / 👎 utilise un identifiant de score déterministe (`{trace_id}-retour-usager`) : un usager qui change
 d'avis remplace son retour au lieu d'en ajouter un.
+
+L'évaluation (`scripts/evaluer.py`) utilise les mêmes traces : chaque conversation de référence est jouée dans une
+expérience Langfuse, et ses scores sont posés sur la trace. Voir [la stratégie de test](#14-la-stratégie-de-test).
 
 Le serveur Langfuse (version figée, base Postgres, ClickHouse, Redis, MinIO) fait partie du compose de la démo
 (`docker/langfuse/compose.yml`). Le projet, le compte et les clés sont créés au démarrage à partir des variables
@@ -678,17 +757,22 @@ uvicorn.
 
 ## 14. La stratégie de test
 
-`EMBED_MODEL=fake python -m pytest tests -q` : environ cent tests, en quelques secondes, sans LLM, sans Docker,
+`EMBED_MODEL=fake python -m pytest tests -q` (ou `./run.sh test`) : près de 300 tests, en quelques secondes, sans LLM, sans Docker,
 sans réseau.
 
 | Fichier | Ce qu'il vérifie |
 |---|---|
 | `test_offline.py` | Données, recherche, outils, lecture JSON:API (transport HTTP simulé), graphe de bout en bout avec un LLM scripté |
 | `test_schemas.py` | Routeur en sortie structurée et repli, schémas des outils, message d'erreur, autocorrection du modèle, CRM |
-| `test_guardrail_email.py` | Les cas du garde-fou sur l'e-mail |
+| `test_harness_middleware.py` | Agents `create_agent` : arguments refusés expliqués au modèle, étapes d'un tour |
+| `test_guardrail_email.py`, `test_guardrail_filtre.py`, `test_guardrail_seuil.py`, `test_guardrail_dates.py`, `test_guardrail_actualite.py`, `test_guardrail_appel_outil.py` | Un fichier par garde-fou, à partir d'erreurs constatées |
+| `test_guardrails_comparatif.py` | Garde-fous ajoutés après le comparatif des modèles : téléphones, liens réparés, dates de mois, blocs d'outil |
+| `test_horaires_fermeture.py` | Fermetures exceptionnelles, jour demandé, périodes citées |
+| `test_compare_sources.py`, `test_fr_dates_effet.py` | Contradictions entre contenus, dates d'effet d'un changement |
+| `test_vector_store.py`, `test_index_demarrage.py`, `test_carte_index.py` | Stockage des extraits, indexation au démarrage, carte de l'index |
 | `test_api.py` | Routes, SSE, sécurité (jeton, limites, validation), libération du créneau LLM |
 | `test_content.py` | Règles d'affichage du site |
-| `test_tracing.py` | Langfuse désactivé, en panne, attributs de trace, score |
+| `test_tracing.py` | Langfuse désactivé, en panne, attributs de trace, observations des garde-fous, score |
 | `test_openapi_export.py` | Fichiers générés à jour, générateur TypeScript |
 | `test_evaluation.py` | Calcul des scores de l'évaluation, cohérence du jeu de questions avec le site |
 | `test_init_env.py` | Création de `.env` et de ses secrets locaux |
@@ -698,15 +782,25 @@ route, un appel d'outil, une réponse), `GivesUpLLM` (répond sans outil, pour t
 `SelfCorrectingLLM` (se trompe d'arguments puis corrige), `EmailLLM`. On teste ainsi le comportement du harness
 face à une erreur précise du modèle, ce qu'un vrai modèle ne permet pas de reproduire à coup sûr.
 
-La qualité des réponses du vrai modèle se mesure à part, avec `./run.sh eval` (`scripts/evaluer.py`,
-`evals/questions.json`) : voir le README, « Évaluer les agents avec le vrai modèle ».
+### L'évaluation avec le vrai modèle
+
+Les tests ne disent rien de la qualité des réponses d'un vrai modèle. `./run.sh eval` (`scripts/evaluer.py`) la mesure :
+21 conversations de référence (`evals/questions.json`), jouées dans des conditions fixes, et notées par du code sur la
+route, les faits, les sources, les outils et les textes interdits. Les scores vont dans Langfuse, où l'on compare deux
+exécutions. Mode d'emploi :
+[README](../README.md#évaluer-les-agents-avec-le-vrai-modèle).
+
+Deux enseignements :
+
+- une évaluation peut être trop indulgente : elle acceptait « ouverte demain […] cependant fermée », car elle cherchait
+  seulement « fermée ». D'où le critère `interdits`, qui refuse la contradiction ;
+- un essai réel reste utile : c'est lui qui a montré ce défaut, à une autre date que celle de l'évaluation.
+
+### Les autres tests
 
 Module Drupal : `node --test docker/drupal/tests/*.mjs` (flux SSE, Markdown, liens dangereux).
 
 Côté site : `npx tsc -b` et `npx vitest run` (lecture du SSE, appels à l'API, libellés d'état).
-
-Ce que les tests ne couvrent pas : la qualité des réponses d'un vrai modèle. Elle se vérifie en réel, avec les
-traces Langfuse et le scénario de démonstration du README.
 
 ## 15. Comparaison avec une architecture base de données et SQL
 
@@ -800,24 +894,27 @@ d'une collectivité.
 | Limite de débit en mémoire | Limite au niveau de la passerelle (nginx, API gateway) ou dans Redis |
 | CRM dans un fichier JSON | Connecteur vers le vrai CRM (Salesforce Service Cloud), avec le même schéma `Demande` en entrée |
 | Contenus lus en anonyme uniquement | Authentification JSON:API (OAuth) pour le copilote éditorial, qui pourrait lire les brouillons |
-| Évaluation lancée à la main (`./run.sh eval`, 20 questions) | Jeu enrichi avec les questions réelles notées 👎, rejoué à chaque changement de prompt ou de modèle |
+| Fermetures lues dans le texte des actualités (titre « fermeture », période « du … au … ») | Champ structuré dans Drupal (dates de fermeture, service concerné) |
+| Questions, noms et e-mails envoyés en clair à Langfuse | Masquage avant l'envoi (paramètre `mask` du SDK) et durée de conservation |
+| Évaluation lancée à la main (`./run.sh eval`, 21 conversations) | Jeu enrichi avec les questions réelles notées 👎, rejoué à chaque changement de prompt ou de modèle |
 | Le copilote propose, le contributeur recopie | Création de révisions en brouillon dans Drupal, soumises au workflow de validation |
 
 ## 17. Questions fréquentes
 
 **Pourquoi LangGraph plutôt qu'un simple agent LangChain ?**
-Pour un graphe explicite : un routeur, des agents spécialisés, et des garde-fous insérés à un endroit précis de
-la boucle. La mémoire par fil (checkpointer) et le streaming par nœud (`stream_mode="updates"`) sont fournis. Le
+Les deux sont utilisés, chacun à sa place. LangGraph porte le graphe extérieur, explicite : le routeur, les modes, le
+hors-sujet. LangChain (`create_agent`) fournit la boucle de chaque agent, et ses middlewares donnent un point d'insertion
+précis aux garde-fous. La mémoire par fil (checkpointer) et le streaming par nœud (`stream_mode="updates"`) sont fournis. Le
 graphe tient en une fonction de vingt lignes, lisible par toute l'équipe.
 
 **Pourquoi un routeur et plusieurs agents, et pas un seul agent avec tous les outils ?**
-Un modèle de 14B choisit mal au-delà de trois ou quatre outils. Le routeur est un appel court en sortie
+Un modèle de 12 à 14B choisit mal au-delà de trois ou quatre outils. Le routeur est un appel court en sortie
 structurée ; chaque agent a ensuite un prompt et des outils réduits. Le routeur est aussi l'endroit où l'on
 bloque le hors-sujet sans dépenser un tour d'agent.
 
 **Comment évitez-vous les hallucinations ?**
 Par couches : outils qui renvoient des faits datés et sourcés ; prompts qui interdisent d'inventer et imposent de
-citer ; recherche de repli quand le modèle répond sans avoir lu ; liens vérifiés contre les contenus réels ;
+citer ; recherche de repli quand le modèle répond sans avoir lu ; liens et téléphones vérifiés contre les contenus réels ;
 arguments validés par schéma ; provenance de l'e-mail vérifiée. Aucune couche n'est parfaite, l'ensemble rend
 l'erreur rare et visible dans la trace.
 
@@ -827,7 +924,7 @@ le serveur ne répond pas, des règles choisissent la route, et le garde-fou `ro
 trace. Un test couvre les deux cas.
 
 **Et si le modèle passe de mauvais arguments à un outil ?**
-Le `ToolNode` valide avec le schéma Pydantic avant d'exécuter. Le modèle reçoit un message en français qui dit
+Le middleware `ArgumentsRefuses` valide avec le schéma Pydantic avant d'exécuter. Le modèle reçoit un message en français qui dit
 quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : « trottoir » corrigé en
 « encombrants ».
 
@@ -839,13 +936,14 @@ par section et les filtres sur les métadonnées se transposent tels quels.
 **Pourquoi PostgreSQL plutôt qu'une base vectorielle dédiée ?**
 À cette échelle, une base dédiée n'apporte rien. pgvector donne la recherche vectorielle dans une base que les
 équipes savent déjà sauvegarder, surveiller et sécuriser, avec les filtres en SQL et le plein texte pour
-l'hybride. Sur le poste de démo, elle coûte une trentaine de Mo, quand le LLM en occupe douze Go. Tout passe par
+l'hybride. Sur le poste de démo, elle coûte une trentaine de Mo, quand le LLM et les embeddings occupent une dizaine de Go. Tout passe par
 `index.search()` : changer de moteur ne toucherait que `server/vector_store.py`.
 
 **Comment savez-vous que ça marche ?**
-Une centaine de tests hors ligne pour le code et le harness. Pour la qualité des réponses : le scénario de démo,
-les traces Langfuse (route, outils, garde-fous) et le retour 👍 / 👎 des usagers. L'étape suivante serait un jeu
-d'évaluation rejoué automatiquement.
+Près de 300 tests hors ligne pour le code et le harness. Pour la qualité des réponses : un jeu de 21 conversations joué
+avec le vrai modèle (`./run.sh eval`), dont les scores se comparent dans Langfuse, le scénario de démo et le retour
+👍 / 👎 des usagers. Le jeu est petit : l'étape suivante est de l'enrichir avec de vraies questions et de le rejouer
+automatiquement.
 
 **Pourquoi un modèle local ?**
 Pour la démonstration : aucune donnée ne sort de la machine. Pour le secteur public, c'est souvent une exigence.

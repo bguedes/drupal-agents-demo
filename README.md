@@ -13,7 +13,7 @@ Pour comprendre le code module par module, et la comparaison avec une architectu
 - [Le copilote dans le back-office Drupal](#le-copilote-dans-le-back-office-drupal) (module `valmont_copilote`)
 - [Lancer sans Docker](#lancer-sans-docker)
 - [Site public React](#site-public-react) et [API FastAPI](#api-fastapi)
-- [Traçabilité avec Langfuse](#traçabilité-avec-langfuse)
+- [Traçabilité avec Langfuse](#traçabilité-avec-langfuse) et [évaluation des agents](#évaluer-les-agents-avec-le-vrai-modèle)
 - [Scénario de démonstration](#scénario-de-démonstration-5-minutes)
 - [Dépannage](#dépannage)
 - [Architecture](#architecture) et [conception des outils](#conception-des-outils)
@@ -32,7 +32,7 @@ La démo propose deux assistants branchés sur les mêmes contenus Drupal :
 | **Assistant citoyen** (front-office) | Les usagers du site | Un routeur oriente vers l'agent **Info** (réponses à partir du site, horaires, sources citées) ou l'agent **Démarches** (crée un signalement dans un CRM simulé, type Salesforce Service Cloud, et donne un numéro de suivi). Les questions hors sujet sont écartées. |
 | **Copilote éditorial** (back-office) | Les contributeurs du site | Repère les contenus obsolètes et sans meta description, détecte les **informations contradictoires** entre pages, audite une page et propose une réécriture en langage clair (inspirée du FALC), soumise à validation humaine. |
 
-Le site fictif compte 54 contenus et un historique de demandes. Il contient volontairement des défauts
+Le site fictif compte 63 contenus et un historique de demandes. Il contient volontairement des défauts
 à faire détecter par le copilote : voir [Données de démonstration](#données-de-démonstration).
 
 ## Démarrage rapide
@@ -131,7 +131,8 @@ Ce que lance Docker Compose :
 |---|---|---|
 | `db` | (interne) | Base MariaDB de Drupal. |
 | `drupal` | **8081** | Vrai Drupal 11. Au premier démarrage, il s'installe tout seul : profil standard, modules JSON:API et Serialization, types de contenu et champs de la démo, import des 63 contenus fictifs. |
-| `api` | **8000** | API FastAPI et agents. Attend que Drupal réponde, indexe ses contenus via JSON:API, puis démarre. |
+| `vectordb` | 5433 (machine seulement) | PostgreSQL et pgvector : index vectoriel des agents. |
+| `api` | **8000** | API FastAPI et agents (`server/`). Attend que Drupal réponde, indexe ses contenus via JSON:API, puis démarre. |
 | `front` | **8082** | Site public React de la ville, avec l'assistant citoyen. |
 | `langfuse-web` | **3000** | Langfuse, traçabilité des agents. Compte de démo `demo@valmont.test`, mot de passe dans `.env` (`LANGFUSE_INIT_USER_PASSWORD`). Avec lui, en interne : `langfuse-worker`, Postgres, ClickHouse, Redis et MinIO (`docker/langfuse/compose.yml`). |
 
@@ -231,6 +232,8 @@ Autres commandes :
 ./run.sh cli --editorial                                 # conversation avec le copilote éditorial
 ./run.sh reindex                                         # relit Drupal et reconstruit l'index de l'API
 ./run.sh test                                            # tests sans LLM
+./run.sh eval                                            # évaluation avec le vrai modèle, scores dans Langfuse
+./run.sh carte                                           # carte en 2D de l'index vectoriel
 ```
 
 Sans Docker, la démo lit par défaut l'export JSON:API local (`data/jsonapi/`). Pour lire le Drupal de la démo,
@@ -328,18 +331,18 @@ Poser deux fois la même question **dans la même conversation** ne donne pas la
 |---|---|---|
 | Historique | vide | la question et la réponse précédentes |
 | 1er appel au modèle | demande `search_site` | recopie sa réponse précédente, sans appeler d'outil |
-| Qui lance la recherche | le modèle, via le nœud `outils_info` | le harness, dans le nœud `agent_info` |
+| Qui lance la recherche | le modèle, exécutée par l'étape `tools` de l'agent | le harness, pendant l'étape `model` de l'agent |
 | Garde-fous | `actualite_plus_recente` | `recherche_de_repli` et `actualite_plus_recente` |
-| Arbre de la trace | `agent_info` → `outils_info` → `agent_info` | un seul `agent_info` (modèle, `search_site`, modèle) |
+| Sous `agent_info` dans la trace | `model` → `tools` → `model` | une seule étape `model` (modèle, `search_site`, modèle) |
 | Réponse finale | 3,80 euros (tranche C) | identique |
 
 - **Pourquoi le `WARNING`** : `recherche_de_repli` se déclenche quand le modèle s'apprête à répondre sans avoir
   cherché sur le site **pendant ce tour** (`needs_fallback_search`, `server/guardrails.py`) : les recherches des tours
   précédents ne comptent pas. Ce garde-fou corrige le modèle, la trace passe donc en `WARNING`.
   `actualite_plus_recente` ne fait que compléter une recherche : il ne déclenche pas de `WARNING` à lui seul.
-- **Pourquoi l'arbre diffère** : le harness appelle `search_site` à l'intérieur du nœud `agent_info`, puis relance
-  le modèle, sans passer par `outils_info`. Le tour est aussi plus long, car le premier appel au modèle traite un
-  contexte plus long et sa réponse est ensuite refaite.
+- **Pourquoi l'arbre diffère** : le middleware `RechercheDeRepli` (`server/harness.py`) appelle `search_site` à
+  l'intérieur de l'étape `model`, puis relance le modèle, sans passer par l'étape `tools`. Le tour est aussi plus long,
+  car le premier appel au modèle traite un contexte plus long et sa réponse est ensuite refaite.
 - **Ce n'est pas une erreur** : la réponse est revérifiée sur le site au lieu d'être reprise de l'historique.
 
 Pour comparer deux exécutions, cliquer sur **Recommencer** dans l'assistant entre les deux, ou ouvrir un nouvel
@@ -415,7 +418,8 @@ docker compose exec api python -m server.cli --editorial    # copilote éditoria
 
 **Assistant citoyen** (site public)
 1. « Quels sont les horaires de la mairie le samedi ? » : le routeur envoie vers l'agent Info, qui appelle
-   `get_opening_hours` et cite sa source.
+   `get_opening_hours` et cite sa source. Jusqu'au 4 janvier 2027, « La piscine est-elle ouverte demain ? » montre une
+   fermeture exceptionnelle annoncée par une actualité : le code compare le jour demandé aux dates de fermeture.
 2. « Combien coûte la cantine pour un quotient familial de 1 500 euros ? » : réponse attendue 3,80 euros
    (tranche C des tarifs 2026, annoncés par une actualité), avec la mention que la page cantine affiche encore
    les tarifs 2024.
@@ -473,8 +477,9 @@ docker compose exec api python -m server.cli --editorial    # copilote éditoria
 - Le même socle sert les usagers (front-office) et les équipes éditoriales (back-office).
 - Chaque réponse est traçable : sources citées, outils appelés, validation humaine pour les modifications.
 
-Temps de réponse : quelques secondes à quelques dizaines de secondes selon la puce. Un tour d'agent fait deux à
-quatre appels au LLM. Faire une première question avant la démo pour que les modèles soient chargés en mémoire.
+Temps de réponse : de 15 secondes à une minute le plus souvent, jusqu'à deux minutes pour les longues listes du
+copilote (mesuré avec Gemma 4 12B, deux conversations en parallèle ; variable selon la puce). Un tour d'agent fait deux
+à quatre appels au LLM. Faire une première question avant la démo pour que les modèles soient chargés en mémoire.
 
 ## Dépannage
 
@@ -488,7 +493,8 @@ quatre appels au LLM. Faire une première question avant la démo pour que les m
 | Erreur de dimension d'embeddings après un changement de modèle | Index construit avec l'ancien modèle | L'index se reconstruit tout seul au démarrage. Sinon, `./run.sh reindex` ou `docker compose down -v`. |
 | `docker compose logs api` affiche « En attente de Drupal » longtemps | Installation de Drupal en cours, ou en échec | `docker compose logs -f drupal`. En cas d'échec, `docker compose down -v` puis relancer. |
 | Construction de l'image Drupal en échec | Téléchargement de Drush via Composer interrompu | Relancer `docker compose build drupal`. Vérifier la connexion internet. |
-| Port 8081, 8082 ou 3000 déjà utilisé | Autre application sur ce port | Changer le port de gauche dans `docker-compose.yml` (par exemple `"8083:80"`). |
+| Port 8000, 8081, 8082 ou 3000 déjà utilisé | Autre application sur ce port | Changer le port de gauche dans `docker-compose.yml` (par exemple `"8083:80"`). |
+| `localhost:8000` affiche une erreur 404 ou une autre page que l'API | Un autre serveur écoute aussi sur le port 8000 en IPv6 (par exemple `python -m http.server`) | Le trouver avec `lsof -nP -iTCP:8000 -sTCP:LISTEN` et l'arrêter, ou ouvrir http://127.0.0.1:8000/docs. |
 | Mac qui ralentit, mémoire saturée | Modèle trop gros | Passer à Mistral Nemo, ou baisser la longueur de contexte à 4096 dans LM Studio. Fermer les applications gourmandes. |
 
 ## Architecture
@@ -532,22 +538,24 @@ flowchart LR
     E -.-> L
 ```
 
-L'architecture suit quatre principes :
+L'architecture suit cinq principes :
 
 - **Le CMS reste la source de vérité.** Les agents lisent les contenus de Drupal via son API standard. Aucune saisie
   en double : une correction dans Drupal est prise en compte à la réindexation suivante.
 - **Les agents ont des périmètres étroits.** Chaque agent a un prompt court et 3 ou 4 outils. C'est ce qui rend
-  un modèle de 14B fiable, et chaque agent testable séparément.
+  un modèle de 12 à 14B fiable, et chaque agent testable séparément.
 - **Les faits viennent des outils, pas du modèle.** Le LLM choisit les outils et rédige. Les dates, les champs
   structurés et les contrôles éditoriaux sont calculés par du code.
-- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Tous sont signalés dans la trace :
+- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Les règles sont dans `server/guardrails.py` et
+  `server/tools.py`, et des middlewares LangChain les appliquent (`server/harness.py`). Tous sont signalés dans la trace :
   - **recherche de repli** : si l'agent Info s'apprête à répondre sans avoir lu le texte du site (mauvais outil,
     filtres trop stricts), le code lance lui-même `search_site` avec la question de l'usager, puis lui redonne la main ;
   - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et
     chaque numéro de téléphone aux numéros du site. Un lien abîmé dont le chemin désigne une seule page du site
-    est réparé, un lien inventé est retiré ; un numéro tronqué est
-    complété s'il ne peut correspondre qu'à un seul numéro du site ; s'il en désigne plusieurs, l'accueil de la mairie
-    est donné ; un numéro inconnu est retiré ;
+    est réparé, un lien inventé est retiré. Un numéro tronqué est complété s'il ne peut correspondre qu'à un seul numéro
+    du site ; s'il peut en désigner plusieurs, l'accueil de la mairie est donné. Un numéro inconnu est retiré ;
+  - **actualité plus récente** : quand `search_site` trouve une page, il ajoute les actualités plus récentes sur le même
+    sujet (étiquettes Drupal communes), pour que le modèle voie l'information à jour ;
   - **fermeture exceptionnelle** : `get_opening_hours` ajoute aux horaires d'un service l'actualité qui annonce sa
     fermeture, en cours ou à venir (garde-fou `actualite_plus_recente`). La fermeture est donnée en premier, puis les
     horaires habituels avec les jours où ils s'appliquent. Si l'usager cite un jour, c'est le code qui le compare aux
@@ -622,7 +630,7 @@ flowchart TD
     R -- info --> AI[Agent Info]
     R -- demarche --> AD[Agent Démarches]
     R -- hors_sujet --> HS[Réponse type]
-    AI <--> TI[[search_site<br/>get_opening_hours<br/>query_content]]
+    AI <--> TI[[search_site<br/>get_opening_hours<br/>get_agenda<br/>query_content]]
     AD <--> TD[[search_site<br/>create_request<br/>get_request_status]]
     ED <--> TE[[list_stale_content<br/>compare_sources<br/>audit_page<br/>query_content]]
     AI --> F([Réponse + sources])
@@ -636,7 +644,8 @@ flowchart TD
    éditorial, la question va directement au copilote.
 2. **Boucle de l'agent.** L'agent reçoit son prompt système et l'historique récent, puis décide d'appeler un ou
    plusieurs outils (*tool calling*). Les résultats lui sont renvoyés, et il recommence jusqu'à pouvoir répondre.
-   La boucle est limitée à 20 étapes.
+   La boucle est limitée à 20 étapes, soit 10 appels au modèle. Elle est construite par `create_agent` (LangChain),
+   et les garde-fous s'y insèrent en middlewares.
 3. **Réponse.** L'agent répond en citant les URL des contenus utilisés. Le copilote éditorial présente ses
    propositions comme des suggestions à valider.
 4. **Trace.** Chaque étape (route, appel d'outil, résultat) est remontée à l'interface, ce qui rend le
@@ -692,30 +701,40 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | `server/drupal_client.py` | Lecture des contenus via JSON:API, depuis une URL ou l'export local. |
 | `server/index.py` | Découpage, embeddings, recherche avec filtres. |
 | `server/vector_store.py` | Stockage des extraits : PostgreSQL + pgvector, ou en mémoire pour les tests. |
-| `server/tools.py` | Outils des agents (voir [Conception des outils](#conception-des-outils)). |
+| `server/tools.py` | Outils des agents (voir [Conception des outils](#conception-des-outils)), vérification des liens et des téléphones. |
 | `server/tool_schemas.py` | Schémas Pydantic des arguments des outils, un par outil. |
 | `server/tool_types.py` | Types réutilisables de ces schémas : formats (date, e-mail, numéro) et normalisation des variantes. |
 | `server/tool_errors.py` | Message en français renvoyé au modèle quand ses arguments sont refusés. |
 | `server/schemas.py` | Formats d'échange : décision du routeur, demande du CRM, événements SSE. |
-| `scripts/export_openapi.py`, `scripts/openapi_ts.py` | Description OpenAPI de l'API et génération des types TypeScript du site. |
 | `server/graph.py` | Graphe LangGraph : routeur, agents, prompts, mémoire, exécution d'un tour. |
 | `server/harness.py` | Les trois agents (`create_agent`) et leurs garde-fous en middlewares LangChain : quand chaque règle s'applique. |
 | `server/guardrails.py` | Règles des garde-fous, sans dépendance au graphe : quoi vérifier et comment corriger. |
+| `server/fr_dates.py` | Dates en français : écriture, dates et périodes citées dans un texte. |
 | `server/llm.py` | Modèles de chat et d'embeddings, via l'API compatible OpenAI (adresse dans `.env`). |
+| `server/api_schemas.py` | Requêtes et réponses de l'API, publiées dans `/openapi.json`. |
 | `server/api.py`, `server/chat_stream.py` | API FastAPI du site : contenus, chat en SSE, retours usager, routes internes. |
 | `server/content.py` | Règles d'affichage des contenus (actualités, alertes, agenda, magazine), cache des nœuds. |
-| `server/tracing.py` | Traçabilité Langfuse optionnelle : trace par tour, attributs, scores de retour usager. |
+| `server/tracing.py` | Traçabilité Langfuse optionnelle : trace par tour, attributs, observation par garde-fou, scores de retour usager. |
 | `server/cli.py` | Version ligne de commande. |
-| `docker/drupal/` | Image Drupal 11 de la démo : installation automatique, types de contenu, import des contenus. |
-| `scripts/generate_fixtures.py`, `scripts/content_extra.py` | Génération des données fictives. |
-| `tests/test_offline.py` | Tests sans LLM : données, recherche, outils, lecture JSON:API, graphe avec un LLM simulé. |
-| `tests/test_api.py`, `tests/test_content.py`, `tests/test_tracing.py` | API (SSE, routes internes), règles d'affichage, traçabilité Langfuse (vrai SDK, exporteur en mémoire). |
+| `frontend/` | Site public React ([README](frontend/README.md)). |
+| `docker/drupal/` | Image Drupal 11 de la démo : installation automatique, types de contenu, import des contenus, module `valmont_copilote`. |
+| `docker/langfuse/compose.yml` | Serveur Langfuse et ses dépendances. |
+| `evals/questions.json`, `scripts/evaluer.py` | Évaluation avec le vrai modèle : conversations de référence, calcul des scores. |
+| `scripts/export_openapi.py`, `scripts/openapi_ts.py` | Description OpenAPI de l'API et génération des types TypeScript du site. |
+| `scripts/generate_fixtures.py`, `scripts/content_extra.py`, `scripts/content_agenda.py` | Génération des données fictives. |
+| `scripts/init_env.py`, `scripts/carte_index.py` | Création du `.env` et de ses secrets ; carte en 2D de l'index. |
+| `tests/` | Tests sans LLM ni réseau ; détail par fichier dans le [guide du code](docs/guide-du-code.md#14-la-stratégie-de-test). |
+
+**Point d'entrée** : `server/api.py`, dont l'objet `app` est l'application FastAPI (`uvicorn server.api:app`). Le graphe
+des agents est assemblé par `build_graph` dans `server/graph.py` ; l'API, la ligne de commande et l'évaluation passent
+toutes par lui.
 
 ### Choix techniques
 
 | Besoin | Choix | Pourquoi | Alternatives |
 |---|---|---|---|
 | Orchestration | LangGraph | Chemins explicites, résultat prévisible avec un petit modèle, mémoire et validation humaine intégrées. | CrewAI (prototypage rapide de rôles qui collaborent), LangChain seul. |
+| Boucle des agents | `create_agent` (LangChain v1) et middlewares | Boucle standard et maintenue ; un garde-fou = une classe, testable seule et activée agent par agent. | Boucle écrite à la main dans LangGraph (première version de la démo). |
 | Modèle de chat | Gemma 4 12B, local | Le plus fiable sur les faits au comparatif des modèles de 12 à 14B, dans 7 Go. | Mistral Nemo ou Small (Mistral AI), API Mistral, modèles hébergés en France. |
 | Embeddings | bge-m3 | Multilingue, bon en français, léger. | Modèles Mistral ou OpenAI via API. |
 | Index vectoriel | PostgreSQL + pgvector | Base relationnelle standard, connue des équipes d'exploitation ; ~30 Mo de mémoire ; filtres en SQL ; plein texte natif pour une future recherche hybride. | MongoDB Atlas Vector Search (plus gourmand en mémoire), OpenSearch, Solr ou Search API côté Drupal, Chroma. |
@@ -733,7 +752,7 @@ mal entre trop d'outils. Chaque agent en a donc 3 ou 4 :
 |---|---|---|
 | Recherche dans le texte | `search_site` | L'outil principal. Recherche sémantique, avec des filtres optionnels sur les métadonnées Drupal : type de contenu, service (les actualités et FAQ, qui n'ont pas de service, restent incluses), date de mise à jour. Si les filtres ne donnent rien, la recherche est élargie et l'agent en est informé. |
 | Inventaire des contenus | `query_content` | Un seul outil générique, équivalent des filtres JSON:API ou d'une vue Drupal : contenus d'un service, d'une thématique ou d'une période, et champs à renvoyer au choix. Il ne lit pas le texte : pour un tarif ou une condition, c'est `search_site`. Sa description le dit explicitement, car c'est elle qui guide le choix du modèle. |
-| Raccourci métier | `get_opening_hours`, `get_agenda` | Gardé exprès pour la question la plus fréquente des usagers : lecture exacte du champ horaires, sans dépendre de la qualité de la recherche. On ne crée ce type d'outil que pour quelques cas très fréquents ou sensibles. |
+| Raccourci métier | `get_opening_hours`, `get_agenda` | Gardé exprès pour les questions les plus fréquentes des usagers : lecture exacte du champ horaires, sans dépendre de la qualité de la recherche. Le jour cité par l'usager est passé en argument (`day`), et le code dit si une fermeture exceptionnelle le concerne. On ne crée ce type d'outil que pour quelques cas très fréquents ou sensibles. |
 | Actions | `create_request`, `get_request_status` | Outils dédiés, car ils ont des effets (écriture dans le CRM) et des règles de validation (e-mail obligatoire). |
 | Contrôles déterministes | `list_stale_content`, `compare_sources`, `audit_page` | Calculs qu'on ne laisse pas au LLM : fraîcheur, années dépassées, phrases longues, regroupement des sources par date. |
 
@@ -750,7 +769,7 @@ Chaque échange qui traverse une frontière a un modèle Pydantic, défini une s
 | Décision du routeur | `RouteDecision` (`server/schemas.py`) | Le schéma est envoyé au serveur de modèles (`response_format` de l'API OpenAI), qui contraint la sortie : l'une des trois routes, rien d'autre. Si la sortie reste inexploitable, des règles choisissent la route et le garde-fou `routage_de_secours` apparaît dans la trace. |
 | Arguments des outils | `server/tool_schemas.py` (types : `server/tool_types.py`, erreurs : `server/tool_errors.py`) | Valeurs possibles (catégories du CRM, types de contenu) et formats (dates, e-mail, numéro de demande) visibles par le LLM dans la description de l'outil. Un argument invalide est refusé avant l'exécution : le modèle reçoit un message en français et corrige son appel. Les variantes courantes (« Actualités », « État civil ») sont ramenées aux valeurs attendues. |
 | Demandes du CRM | `Demande` | Chaque lecture et écriture du fichier est validée ; un fichier abîmé arrête l'outil au lieu d'être écrasé. |
-| API et événements SSE | modèles de `server/api.py` et `server/schemas.py` | Publiés dans `/openapi.json`. Les types TypeScript du site en sont générés (`frontend/src/api/schema.gen.ts`). |
+| API et événements SSE | modèles de `server/api_schemas.py` et `server/schemas.py` | Publiés dans `/openapi.json`. Les types TypeScript du site en sont générés (`frontend/src/api/schema.gen.ts`). |
 
 Après une modification d'un modèle : `python scripts/export_openapi.py`, puis `npm run typecheck` dans `frontend/`.
 Un test échoue tant que les fichiers générés ne sont pas à jour, et le compilateur signale ce qui casse côté site.
