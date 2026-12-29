@@ -349,7 +349,7 @@ conversation montre `recherche_de_repli` en action.
 
 ### Évaluer les agents avec le vrai modèle
 
-Les tests simulent le LLM : ils vérifient le code, pas la qualité des réponses. `./run.sh eval` joue 20 conversations
+Les tests simulent le LLM : ils vérifient le code, pas la qualité des réponses. `./run.sh eval` joue 21 conversations
 de référence avec le vrai modèle et envoie les scores à Langfuse.
 
 ```bash
@@ -549,7 +549,9 @@ L'architecture suit quatre principes :
     complété s'il ne peut correspondre qu'à un seul numéro du site ; s'il en désigne plusieurs, l'accueil de la mairie
     est donné ; un numéro inconnu est retiré ;
   - **fermeture exceptionnelle** : `get_opening_hours` ajoute aux horaires d'un service l'actualité qui annonce sa
-    fermeture, en cours ou à venir (garde-fou `actualite_plus_recente`) ;
+    fermeture, en cours ou à venir (garde-fou `actualite_plus_recente`). La fermeture est donnée en premier, puis les
+    horaires habituels avec les jours où ils s'appliquent. Si l'usager cite un jour, c'est le code qui le compare aux
+    dates de fermeture ;
   - **date de filtre recalculée** : pour « depuis octobre », la date du filtre est calculée par le code (le plus
     récent mois d'octobre passé), pas choisie par le modèle ;
   - **faux résultat d'outil retiré** : un bloc `<tool_response>` écrit par le modèle dans sa réponse est supprimé ;

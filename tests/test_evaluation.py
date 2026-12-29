@@ -98,3 +98,13 @@ def test_a_crash_is_recorded_and_does_not_stop_the_run(monkeypatch):
         raise ConnectionError("LM Studio arrêté")
     monkeypatch.setattr(G, "run_turn_traced", crash)
     assert "LM Studio arrêté" in evaluer.play(None, {"mode": "citoyen", "tours": ["q"]})["erreur"]
+
+
+def test_a_contradictory_answer_fails_the_pool_question():
+    """Réponse réelle de Gemma 4 : elle contient « fermée » et « 4 janvier », mais commence par « ouverte demain »."""
+    expected = next(c for c in evaluer.load_cases() if c["id"] == "piscine-fermeture")["attendu"]
+    source = " Sources : /actualites/fermeture-piscine-vidange"
+    wrong = "La piscine est ouverte demain, de 10h à 19h. Cependant, elle est fermée jusqu'au 4 janvier 2027 inclus." + source
+    right = "Non, la piscine n'est pas ouverte demain : elle est fermée jusqu'au 4 janvier 2027 inclus." + source
+    assert evaluer.score(out(wrong), expected)["reussite"][0] == 0
+    assert evaluer.score(out(right), expected)["reussite"][0] == 1

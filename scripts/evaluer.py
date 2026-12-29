@@ -1,4 +1,4 @@
-"""Évaluation des agents avec le vrai modèle : 20 conversations de référence, notées dans Langfuse.
+"""Évaluation des agents avec le vrai modèle : 21 conversations de référence, notées dans Langfuse.
 
     ./run.sh eval                              toutes les questions (une dizaine de minutes avec un modèle local)
     ./run.sh eval hors-sujet suivi-demande     quelques questions seulement

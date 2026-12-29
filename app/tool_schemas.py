@@ -42,6 +42,8 @@ class AgendaArgs(BaseModel):
 class OpeningHoursArgs(BaseModel):
     """Horaires d'un service municipal."""
     service: str = Field(min_length=2, description="Service municipal (mairie, piscine, médiathèque...).")
+    day: DateArg = Field(default="", description=(
+        "Jour demandé par l'usager (« demain », « samedi », « le 6 janvier »), AAAA-MM-JJ ; vide s'il n'en cite pas."))
 
 
 # ---------------------------------------------------------------- agent Démarches
