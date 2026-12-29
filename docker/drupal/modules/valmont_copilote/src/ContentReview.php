@@ -8,12 +8,12 @@ use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\node\NodeInterface;
 
 /**
- * Contenus à revoir, calculés sans LLM : mêmes règles que l'outil list_stale_content des agents (app/tools.py).
+ * Contenus à revoir, calculés sans LLM : mêmes règles que l'outil list_stale_content des agents (server/tools.py).
  */
 final class ContentReview {
 
   /**
-   * Types de contenu lus par les agents (DRUPAL_BUNDLES dans app/config.py).
+   * Types de contenu lus par les agents (DRUPAL_BUNDLES dans server/config.py).
    */
   private const BUNDLES = ['page', 'article', 'faq', 'evenement', 'publication'];
 

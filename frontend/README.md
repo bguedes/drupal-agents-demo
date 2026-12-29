@@ -1,8 +1,8 @@
 # Site public de Valmont-sur-Seine (React)
 
-Front React du site fictif de la ville. Il ne parle qu'à l'**API FastAPI** du projet (`app/api.py`),
+Front React du site fictif de la ville. Il ne parle qu'à l'**API FastAPI** du projet (`server/api.py`),
 jamais directement à Drupal : l'API lit les contenus Drupal (JSON:API), applique les règles d'affichage
-(`app/content.py`) et expose l'assistant citoyen.
+(`server/content.py`) et expose l'assistant citoyen.
 
 ```
 Navigateur ──► React (Vite) ──/api──► FastAPI ──► Drupal (JSON:API)
@@ -15,7 +15,7 @@ Deux terminaux, depuis la racine du projet :
 
 ```bash
 # 1. API (contenus + assistant) : http://localhost:8000/docs
-.venv/bin/uvicorn app.api:app --port 8000        # Windows : .venv\Scripts\uvicorn
+.venv/bin/uvicorn server.api:app --port 8000        # Windows : .venv\Scripts\uvicorn
 
 # 2. Front : http://localhost:5173
 cd frontend && npm install && npm run dev

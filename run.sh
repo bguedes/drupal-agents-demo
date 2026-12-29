@@ -31,12 +31,12 @@ case "${1:-api}" in
     "$PY" -m venv .venv
     .venv/bin/pip install -q --upgrade pip
     .venv/bin/pip install -q -r requirements.txt
-    .venv/bin/python -m app.index
+    .venv/bin/python -m server.index
     echo "Prêt. Lancez : ./run.sh api, puis ./run.sh front"
     ;;
-  cli)  check_server; shift; .venv/bin/python -m app.cli "$@" ;;
+  cli)  check_server; shift; .venv/bin/python -m server.cli "$@" ;;
   carte) shift; .venv/bin/python scripts/carte_index.py "$@" ;;
-  api)  check_server; .venv/bin/uvicorn app.api:app --port 8000 ;;
+  api)  check_server; .venv/bin/uvicorn server.api:app --port 8000 ;;
   reindex)
     [ -n "${API_ADMIN_TOKEN:-}" ] || { echo "API_ADMIN_TOKEN absent de .env : lancez python3 scripts/init_env.py"; exit 1; }
     curl -sf -X POST -H "Authorization: Bearer $API_ADMIN_TOKEN" "${API_URL:-http://localhost:8000}/api/reindex" \

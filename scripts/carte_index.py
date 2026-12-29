@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import config  # noqa: E402  (charge aussi le fichier .env)
+from server import config  # noqa: E402  (charge aussi le fichier .env)
 
 DEFAULT_OUT = ROOT / "data" / "carte-index.html"
 NEIGHBOURS = 5

@@ -105,9 +105,9 @@ def play(graph, case: dict) -> dict:
     """Joue la conversation avec les vrais agents, sur un CRM neuf ; renvoie ce qui s'est passé au dernier tour."""
     from langchain_core.messages import ToolMessage
 
-    from app import config
-    from app.graph import run_turn_traced
-    from app.guardrails import INFO_GUARDRAILS, GuardrailNotice, guardrails_of
+    from server import config
+    from server.graph import run_turn_traced
+    from server.guardrails import INFO_GUARDRAILS, GuardrailNotice, guardrails_of
     result = {"reponse": "", "route": None, "outils": [], "garde_fous": []}
 
     def on_event(_node, item):
@@ -171,7 +171,7 @@ def sync_dataset(lf, cases: list[dict], prune: bool):
 def run_in_langfuse(graph, cases: list[dict], complete: bool, name: str | None) -> dict[str, float]:
     from langfuse import Evaluation
 
-    from app import config, tracing
+    from server import config, tracing
     lf, all_scores = tracing.client(), []
 
     def task(*, item, **_):
@@ -214,15 +214,15 @@ def main() -> None:
     parser.add_argument("--local", action="store_true", help="sans Langfuse")
     args = parser.parse_args()
     cases = [{"mode": "citoyen", **c} for c in load_cases(args.ids)]
-    os.environ.update(FIXED_ENV)  # avant l'import de app.config, qui lit ces variables
-    from app import config, tracing
+    os.environ.update(FIXED_ENV)  # avant l'import de server.config, qui lit ces variables
+    from server import config, tracing
     if args.local:
         config.LANGFUSE_PUBLIC_KEY = config.LANGFUSE_SECRET_KEY = ""
     elif not tracing.enabled():
         raise SystemExit("Clés Langfuse absentes de .env : lancez python3 scripts/init_env.py, ou ajoutez --local.")
     elif not tracing.client().auth_check():
         raise SystemExit(f"Langfuse refuse les clés de .env ({config.LANGFUSE_BASE_URL}).")
-    from app.graph import build_graph
+    from server.graph import build_graph
     print(f"{len(cases)} question(s), modèle {config.LLM_MODEL}\n")
     graph = build_graph()
     means = run_locally(graph, cases) if args.local else run_in_langfuse(graph, cases, not args.ids, args.nom)

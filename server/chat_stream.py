@@ -1,6 +1,6 @@
 """Diffusion d'un tour de conversation en Server-Sent Events (SSE) : un événement par étape des agents.
 
-Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de app/schemas.py
+Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de server/schemas.py
 (SSE_EVENTS) et publiés dans /openapi.json :
   start        {thread_id, mode}                      début du tour
   route        {node, route}                          décision du routeur (info, demarche, hors_sujet)

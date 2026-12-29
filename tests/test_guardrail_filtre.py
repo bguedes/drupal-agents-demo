@@ -6,9 +6,9 @@ ajoute content_type="page" ; l'actualité des tarifs 2026 n'est jamais lue et la
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream
-from app import graph as G
-from app import guardrails as R
+from server import chat_stream
+from server import graph as G
+from server import guardrails as R
 
 QUESTION = "Combien coûte la cantine avec un quotient familial de 800 euros ?"
 

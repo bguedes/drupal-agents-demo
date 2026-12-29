@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import evaluer
 from langchain_core.messages import AIMessage
 
-from app import config, tools
-from app import graph as G
+from server import config, tools
+from server import graph as G
 
 
 def out(answer="", route="info", tools=(), **extra):

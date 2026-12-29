@@ -6,8 +6,8 @@ courte, est classée au-delà des 6 premiers résultats et la réponse donne les
 """
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream, tools
-from app import guardrails as R
+from server import chat_stream, tools
+from server import guardrails as R
 
 NEWS = "/actualites/nouveaux-tarifs-cantine-2026"
 

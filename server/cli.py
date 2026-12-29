@@ -1,8 +1,8 @@
 """Démo en ligne de commande.
 
-    python -m app.cli                 # conversation, mode citoyen
-    python -m app.cli --editorial     # conversation, copilote éditorial
-    python -m app.cli "Quels sont les horaires de la piscine ?"
+    python -m server.cli                 # conversation, mode citoyen
+    python -m server.cli --editorial     # conversation, copilote éditorial
+    python -m server.cli "Quels sont les horaires de la piscine ?"
 """
 import argparse
 import uuid

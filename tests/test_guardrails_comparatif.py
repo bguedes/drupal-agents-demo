@@ -10,9 +10,9 @@ from datetime import date
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream, config, tools
-from app import graph as G
-from app import guardrails as R
+from server import chat_stream, config, tools
+from server import graph as G
+from server import guardrails as R
 
 
 # ---------- telephone_corrige ----------

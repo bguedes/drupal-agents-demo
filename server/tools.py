@@ -1,6 +1,6 @@
 """Outils appelables par les agents (tool calling).
 
-Les arguments de chaque outil sont décrits et validés par un schéma Pydantic (app/tool_schemas.py)."""
+Les arguments de chaque outil sont décrits et validés par un schéma Pydantic (server/tool_schemas.py)."""
 from __future__ import annotations
 
 import logging

@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from app.vector_store import Chunk, Filters, MemoryStore, PgStore, matches, vector_literal, where_clause
+from server.vector_store import Chunk, Filters, MemoryStore, PgStore, matches, vector_literal, where_clause
 
 
 def chunk(cid, vec, bundle="page", service="", changed=date(2026, 1, 1)):

@@ -1,9 +1,9 @@
 """API FastAPI du site de Valmont-sur-Seine : contenus Drupal pour le front React, et assistant en SSE.
 
-    uvicorn app.api:app --port 8000          (documentation interactive : http://localhost:8000/docs)
+    uvicorn server.api:app --port 8000          (documentation interactive : http://localhost:8000/docs)
 
 Le front ne parle qu'à cette API, jamais directement à Drupal : les règles d'affichage (rubriques,
-alertes, démarches) sont dans app/content.py et resservent aux agents.
+alertes, démarches) sont dans server/content.py et resservent aux agents.
 
 Routes publiques : contenus, POST /api/chat (mode citoyen, réponse en SSE), POST /api/feedback, GET /api/health.
 Routes internes, protégées par le jeton API_ADMIN_TOKEN (en-tête « Authorization: Bearer ... ») et désactivées
@@ -297,7 +297,7 @@ SSE_DOC = {200: {"description": "Étapes du tour, puis la réponse : un événem
 
 @app.post("/api/chat", response_class=StreamingResponse, responses=SSE_DOC)
 def chat(req: ChatRequest, request: Request) -> StreamingResponse:
-    """Un tour de conversation, diffusé en SSE (voir app/chat_stream.py pour la liste des événements)."""
+    """Un tour de conversation, diffusé en SSE (voir server/chat_stream.py pour la liste des événements)."""
     internal = is_internal(request)
     if req.mode == "editorial" and not internal:
         raise HTTPException(403, "Le copilote éditorial est réservé à l'interface interne.")

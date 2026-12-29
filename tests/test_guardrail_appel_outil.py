@@ -8,9 +8,9 @@ caractères parasites à la place du marqueur <tool_call>.
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream
-from app import graph as G
-from app import guardrails as R
+from server import chat_stream
+from server import graph as G
+from server import guardrails as R
 
 TOOLS = {"compare_sources", "list_stale_content", "audit_page", "query_content"}
 OBSERVED = ('علينе\n{"name": "compare_sources", "arguments": {"topic": "tarif de la carte résident"}}\n'
