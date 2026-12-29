@@ -342,7 +342,8 @@ samedi ») est transmise telle quelle au modèle, sans comparaison de dates.
 ### Le cache des contenus
 
 `_nodes()` est un `lru_cache` sur la liste des contenus Drupal. `refresh()` vide ce cache et reconstruit l'index ;
-c'est ce qu'appelle `POST /api/reindex` après une modification dans le back-office.
+c'est ce qu'appelle `POST /api/reindex` après une modification dans le back-office. Les raisons de ce choix sont dans
+[Pourquoi un cache devant Drupal ?](#pourquoi-un-cache-devant-drupal-).
 
 ### Ce que les résultats disent au modèle
 
@@ -630,6 +631,39 @@ et par l'outil `get_agenda` : le site et l'agent ont la même définition de « 
 `NodeStore` garde les contenus en mémoire 60 secondes. Un seul thread rafraîchit à la fois, les autres servent le
 cache. Si Drupal est injoignable, la dernière version connue est servie et une nouvelle tentative a lieu après
 15 secondes.
+
+### Pourquoi un cache devant Drupal ?
+
+Le cache ne compense pas une lenteur de Drupal, mais la façon dont le code le lit. `load_nodes()` relit tout le site à
+chaque appel (au moins une requête HTTP par type de contenu, donc cinq), puis le filtrage se fait en Python. Sans
+cache, afficher une seule actualité rechargerait les 63 contenus, et un agent qui enchaîne trois outils pourrait
+relire le site trois fois. À l'échelle de la démo, ce ne serait pas bloquant : le cache est un choix de conception,
+pas une nécessité de performance.
+
+Il y a deux caches, avec deux rôles :
+
+| | Site React (`NodeStore`, `server/content.py`) | Agents (`_nodes()`, `server/tools.py`) |
+|---|---|---|
+| Durée | 60 secondes | Jusqu'à `./run.sh reindex` |
+| But principal | Éviter les relectures, tenir si Drupal tombe | Rester cohérent avec l'index vectoriel |
+
+Côté agents, l'index vectoriel est déjà une copie de Drupal, figée à la dernière indexation. Si `query_content` lisait
+Drupal en direct, il pourrait lister une page que `search_site` ne trouve pas encore.
+
+**La contrepartie.** Après une modification dans Drupal, le site est à jour en une minute environ, mais les agents
+gardent l'ancienne version jusqu'à la réindexation. À garder en tête pendant la démo.
+
+**L'accès direct est possible,** en ne demandant que le nécessaire avec les filtres JSON:API :
+
+```
+/jsonapi/node/article?filter[status]=1&sort=-changed&page[limit]=5
+```
+
+Drupal a aussi ses propres caches, invalidés quand un contenu change. Mais il faudrait traduire les règles de
+`content.py` en requêtes et renoncer à la tolérance aux pannes, et la recherche sémantique aurait toujours besoin de
+son index. Sur un site de plusieurs milliers de pages, tout charger en mémoire ne serait plus adapté : on passerait à
+ces requêtes ciblées, et Drupal préviendrait l'API à chaque publication (webhook) pour ne réindexer que le contenu
+modifié.
 
 ## 10. L'API et le flux SSE (`server/api.py` et `server/chat_stream.py`)
 
@@ -932,6 +966,11 @@ quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : �
 La recherche de Drupal (Search API) est lexicale par défaut ; les usagers n'emploient pas les mots du site. En
 production, la bonne cible est hybride : Search API avec un moteur qui combine lexical et vectoriel. Le découpage
 par section et les filtres sur les métadonnées se transposent tels quels.
+
+**Pourquoi un cache, Drupal n'est-il pas assez rapide ?**
+Le cache n'est pas là parce que Drupal est lent. Il évite de relire tout le site à chaque requête, protège la démo
+d'une panne et garde les outils cohérents avec l'index. En production, il serait remplacé par des requêtes ciblées et
+une invalidation à la publication.
 
 **Pourquoi PostgreSQL plutôt qu'une base vectorielle dédiée ?**
 À cette échelle, une base dédiée n'apporte rien. pgvector donne la recherche vectorielle dans une base que les
