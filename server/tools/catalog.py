@@ -15,12 +15,13 @@ from urllib.parse import urlsplit
 from langchain_core.tools import tool
 from pydantic import TypeAdapter, ValidationError
 
-from . import config, content, index, tracing
-from . import tool_schemas as S
-from .drupal_client import Node, load_nodes
-from .fr_dates import cited_dates, cited_periods, date_span, effective_dates, long_date
-from .guardrails import GUARDRAIL_NEWER, NEWER_NEWS
-from .schemas import Demande
+from ..core import config, tracing
+from ..core.fr_dates import cited_dates, cited_periods, date_span, effective_dates, long_date
+from ..core.guardrail_names import GUARDRAIL_NEWER, NEWER_NEWS
+from ..core.schemas import Demande
+from ..knowledge import content, index
+from ..knowledge.drupal_client import Node, load_nodes
+from . import schemas as S
 
 log = logging.getLogger("valmont.tools")
 

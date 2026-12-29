@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import config
-from .guardrails import INFO_GUARDRAILS
+from .guardrail_names import INFO_GUARDRAILS
 
 log = logging.getLogger("valmont.tracing")
 

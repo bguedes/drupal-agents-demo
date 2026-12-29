@@ -1,9 +1,11 @@
 """Garde-fou « email_non_fourni » : une demande n'est jamais créée avec une adresse que l'usager n'a pas donnée."""
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server import chat_stream, config, tools
-from server import graph as G
-from server import guardrails as R
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.api import chat_stream
+from server.core import config
+from server.tools import catalog as tools
 
 ARGS = {"category": "proprete", "description": "Dépôt sauvage au bout de la rue Victor-Hugo",
         "citizen_name": "Ana Lopez"}

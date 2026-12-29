@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
 
-from server import content
-from server.drupal_client import Node
+from server.knowledge import content
+from server.knowledge.drupal_client import Node
 
 
 def node(nid=1, bundle="article", tags=(), changed=date(2026, 12, 1), alias="/actualites/x", body="<p>Texte</p>",
@@ -92,7 +92,7 @@ def test_latest_publications_by_release_date():
 
 
 def test_long_dates_in_french():
-    from server.fr_dates import date_span, long_date
+    from server.core.fr_dates import date_span, long_date
     assert long_date(date(2027, 2, 1)) == "lundi 1er février 2027"
     assert long_date(date(2026, 12, 20), with_weekday=False) == "20 décembre 2026"
     assert date_span(date(2027, 1, 9), date(2027, 1, 9)) == "le samedi 9 janvier 2027"

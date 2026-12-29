@@ -105,9 +105,10 @@ def play(graph, case: dict) -> dict:
     """Joue la conversation avec les vrais agents, sur un CRM neuf ; renvoie ce qui s'est passé au dernier tour."""
     from langchain_core.messages import ToolMessage
 
-    from server import config
-    from server.graph import run_turn_traced
-    from server.guardrails import INFO_GUARDRAILS, GuardrailNotice, guardrails_of
+    from server.core import config
+    from server.agents.graph import run_turn_traced
+    from server.agents.guardrails import GuardrailNotice, guardrails_of
+    from server.core.guardrail_names import INFO_GUARDRAILS
     result = {"reponse": "", "route": None, "outils": [], "garde_fous": []}
 
     def on_event(_node, item):
@@ -171,7 +172,7 @@ def sync_dataset(lf, cases: list[dict], prune: bool):
 def run_in_langfuse(graph, cases: list[dict], complete: bool, name: str | None) -> dict[str, float]:
     from langfuse import Evaluation
 
-    from server import config, tracing
+    from server.core import config, tracing
     lf, all_scores = tracing.client(), []
 
     def task(*, item, **_):
@@ -215,14 +216,14 @@ def main() -> None:
     args = parser.parse_args()
     cases = [{"mode": "citoyen", **c} for c in load_cases(args.ids)]
     os.environ.update(FIXED_ENV)  # avant l'import de server.config, qui lit ces variables
-    from server import config, tracing
+    from server.core import config, tracing
     if args.local:
         config.LANGFUSE_PUBLIC_KEY = config.LANGFUSE_SECRET_KEY = ""
     elif not tracing.enabled():
         raise SystemExit("Clés Langfuse absentes de .env : lancez python3 scripts/init_env.py, ou ajoutez --local.")
     elif not tracing.client().auth_check():
         raise SystemExit(f"Langfuse refuse les clés de .env ({config.LANGFUSE_BASE_URL}).")
-    from server.graph import build_graph
+    from server.agents.graph import build_graph
     print(f"{len(cases)} question(s), modèle {config.LLM_MODEL}\n")
     graph = build_graph()
     means = run_locally(graph, cases) if args.local else run_in_langfuse(graph, cases, not args.ids, args.nom)

@@ -25,14 +25,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from pydantic import BaseModel, ValidationError
 
+from ..core.tracing import record_guardrail
+from ..tools.catalog import (CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
+                             sanitize_phones, search_site)
+from ..tools.errors import tool_argument_error
 from .guardrails import (EMAIL_QUESTION, GUARDRAIL_DETAILS, GUARDRAIL_EMAIL, GUARDRAIL_FALLBACK, correct_month_dates,
                          details_of, drop_unrequested_filters, flag_unsourced_dates, guardrails_of, invented_emails,
                          needs_fallback_search, recent_messages, refuse_invented_email, repair_text_tool_call,
                          strip_tool_blocks, turn_messages)
-from .tool_errors import tool_argument_error
-from .tools import (CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
-                    sanitize_phones, search_site)
-from .tracing import record_guardrail
 
 Handler = Callable[[ModelRequest], ModelResponse]
 

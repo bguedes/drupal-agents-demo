@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from server.fr_dates import effective_dates
+from server.core.fr_dates import effective_dates
 
 
 @pytest.mark.parametrize("text, expected", [

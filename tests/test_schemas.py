@@ -8,11 +8,12 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from pydantic import ValidationError
 
-from server import config, tools
-from server import graph as G
-from server import guardrails as R
-from server.schemas import Demande, RouteDecision
-from server.tool_errors import tool_argument_error
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.core import config
+from server.core.schemas import Demande, RouteDecision
+from server.tools import catalog as tools
+from server.tools.errors import tool_argument_error
 
 
 # ---------------------------------------------------------------- étape 1 : routeur en sortie structurée

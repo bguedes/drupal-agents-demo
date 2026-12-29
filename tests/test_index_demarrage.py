@@ -3,8 +3,8 @@ import httpx
 import openai
 import pytest
 
-from server import index
-from server.vector_store import make_store
+from server.knowledge import index
+from server.knowledge.vector_store import make_store
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .fr_dates import long_date
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def parse_env_line(line: str) -> tuple[str, str] | None:

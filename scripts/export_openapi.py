@@ -28,7 +28,7 @@ TYPES_FILE = ROOT / "frontend" / "src" / "api" / "schema.gen.ts"
 def openapi() -> dict:
     """Description OpenAPI de l'API (aucun appel réseau : seule la déclaration des routes compte)."""
     os.environ.setdefault("EMBED_MODEL", "fake")
-    from server.api import app
+    from server.api.app import app
     return app.openapi()
 
 

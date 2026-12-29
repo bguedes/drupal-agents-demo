@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import pytest
 
-from server import api
+from server.api import app as api
 
 client = TestClient(api.app)
 
@@ -176,7 +176,7 @@ def test_health(monkeypatch):
 
 
 def test_chat_makes_site_links_relative(monkeypatch):
-    from server import config
+    from server.core import config
     _fake_turn(monkeypatch, f"Voir [la piscine]({config.SITE_URL}/sport/piscine).")
     assert _answer(client.post("/api/chat", json={"question": "Piscine ?"}))["answer"] == \
         "Voir [la piscine](/sport/piscine)."

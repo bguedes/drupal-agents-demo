@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .tool_types import CategoryArg, ContentTypeArg, DateArg, EmailArg, RequestNumberArg, Text
+from .types import CategoryArg, ContentTypeArg, DateArg, EmailArg, RequestNumberArg, Text
 
 
 # ---------------------------------------------------------------- agent Info

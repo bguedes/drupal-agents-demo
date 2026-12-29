@@ -22,11 +22,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import ValidationError
 
-from . import tracing
-from .config import TODAY_FR
+from ..core import tracing
+from ..core.config import TODAY_FR
+from ..core.schemas import RouteDecision
 from .guardrails import GUARDRAIL_ROUTE, ROUTE_FALLBACK_NOTICE, guardrails_of, recent_messages
 from .harness import demarches_agent, editorial_agent, info_agent
-from .schemas import RouteDecision
 
 log = logging.getLogger("valmont.graph")
 
@@ -102,7 +102,7 @@ OFF_TOPIC = ("Je suis l'assistant du site de la Ville de Valmont-sur-Seine : je 
 
 
 def llm():
-    from .llm import chat_model
+    from ..core.llm import chat_model
     return chat_model()
 
 

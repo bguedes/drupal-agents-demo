@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
 
-from .schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN, CrmCategory, slug
+from ..core.schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN, CrmCategory, slug
 
 DATE_OR_EMPTY = r"^(\d{4}-\d{2}-\d{2})?$"
 ContentType = Literal["all", "page", "article", "faq", "evenement", "publication"]

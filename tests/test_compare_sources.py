@@ -6,7 +6,7 @@ aussi la carte résident, la piscine, l'accueil de loisirs et le conservatoire ;
 """
 from datetime import date
 
-from server import tools
+from server.tools import catalog as tools
 
 
 def _hit(nid, title, text, score, changed, bundle="page"):

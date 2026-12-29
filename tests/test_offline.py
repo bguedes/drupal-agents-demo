@@ -16,17 +16,18 @@ import tempfile
 import pytest
 from pydantic import ValidationError
 
-from server import config
+from server.core import config
 
 config.VECTOR_DB_URL = ""  # index en mémoire : aucun serveur
 config.CRM_FILE = Path(tempfile.mkdtemp()) / "demandes.json"
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server import graph as G
-from server import guardrails as R
-from server import index, tools
-from server.drupal_client import load_nodes
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.knowledge import index
+from server.knowledge.drupal_client import load_nodes
+from server.tools import catalog as tools
 
 
 def test_load_and_index():
@@ -98,7 +99,7 @@ def test_query_content():
 
 def test_resolve_tags_from_real_drupal():
     """Format renvoyé par un vrai Drupal avec ?include=field_tags : étiquettes en relations + « included »."""
-    from server.drupal_client import _parse, resolve_tags
+    from server.knowledge.drupal_client import _parse, resolve_tags
     doc = {
         "data": [{
             "type": "node--page", "id": "u1",
@@ -136,7 +137,7 @@ def test_agenda_tool_and_event_chunks():
 
 
 def test_parse_event_and_publication_fields():
-    from server.drupal_client import _parse
+    from server.knowledge.drupal_client import _parse
     base = {"drupal_internal__nid": 9, "title": "T", "status": True, "changed": "2026-12-01T09:00:00+01:00",
             "path": {"alias": "/agenda/t"}, "body": {"value": ""}}
     ev = _parse({"type": "node--evenement", "id": "e", "attributes": {
@@ -154,7 +155,7 @@ def test_missing_bundle_in_real_drupal_is_skipped(monkeypatch):
     """Drupal installé avant l'ajout des types evenement/publication : JSON:API répond 404, on ignore ce type."""
     import httpx
 
-    from server import drupal_client
+    from server.knowledge import drupal_client
 
     def handler(request):
         if "/node/evenement" in request.url.path:
@@ -184,7 +185,7 @@ def test_drupal_http_client_follows_pages_and_resolves_tags(monkeypatch):
     étiquettes de taxonomie (included), relecture sans include si le type n'a pas d'étiquettes, type absent ignoré."""
     import httpx
 
-    from server import drupal_client
+    from server.knowledge import drupal_client
 
     def node(nid, title, tag_ids=None):
         item = {"type": "node--article", "id": f"uuid-{nid}",

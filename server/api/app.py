@@ -27,11 +27,14 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import StreamingResponse
 from pydantic.json_schema import models_json_schema
 
-from . import chat_stream, config, content, tools, tracing
-from . import graph as G
-from .api_schemas import (ChatRequest, DetailOut, EventOut, EventPage, FeedbackRequest, FeedbackResponse, Page,
-                          PublicationOut, ReindexResponse, TeaserOut)
-from .schemas import SSE_EVENTS, Demande
+from ..agents import graph as G
+from ..core import config, tracing
+from ..core.schemas import SSE_EVENTS, Demande
+from ..knowledge import content
+from ..tools import catalog as tools
+from . import chat_stream
+from .models import (ChatRequest, DetailOut, EventOut, EventPage, FeedbackRequest, FeedbackResponse, Page,
+                     PublicationOut, ReindexResponse, TeaserOut)
 
 log = logging.getLogger("valmont.api")
 

@@ -15,7 +15,7 @@ from datetime import date
 
 import httpx
 
-from . import config
+from ..core import config
 
 log = logging.getLogger("valmont.drupal")
 

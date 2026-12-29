@@ -5,10 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from server import config, tools
-from server import graph as G
-from server import guardrails as R
-from server.fr_dates import cited_periods
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.core import config
+from server.core.fr_dates import cited_periods
+from server.tools import catalog as tools
 
 
 def _hours(service, **args):

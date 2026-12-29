@@ -7,9 +7,11 @@ list_stale_content(months=6), alors que l'outil a un seuil par défaut de 12 moi
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from server import chat_stream, config, tools
-from server import graph as G
-from server import guardrails as R
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.api import chat_stream
+from server.core import config
+from server.tools import catalog as tools
 
 QUESTION = "Quels contenus du site sont obsolètes ou mal référencés ?"
 

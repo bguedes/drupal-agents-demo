@@ -10,10 +10,10 @@ from datetime import date
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server import chat_stream
-from server import graph as G
-from server import guardrails as R
-from server.fr_dates import cited_dates
+from server.agents import graph as G
+from server.agents import guardrails as R
+from server.api import chat_stream
+from server.core.fr_dates import cited_dates
 
 QUESTION = "Audite la page Inscriptions scolaires et propose une version à jour en langage clair"
 AUDIT = ("AUDIT de « Inscriptions scolaires »\n- Dernière mise à jour : 2023-02-01\n\nTEXTE DE LA PAGE :\n"

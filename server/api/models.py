@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .tracing import MAX_COMMENT_CHARS
+from ..core.tracing import MAX_COMMENT_CHARS
 
 MAX_QUESTION_CHARS = 1000
 # Identifiants de conversation générés par le serveur (uuid4 hex) : impossibles à deviner, donc à partager par erreur
