@@ -1,12 +1,12 @@
 """Garde-fous déterministes : les règles métier, sans LangGraph ni middleware.
 
-Ce module dit quoi vérifier et comment corriger ; server/harness.py dit quand (les middlewares des agents) et
-server/tracing.py l'enregistre dans Langfuse. Une règle reçoit un message du modèle et renvoie le message corrigé, dont
+Ce module dit quoi vérifier et comment corriger ; server/agents/harness.py dit quand (les middlewares des agents) et
+server/core/tracing.py l'enregistre dans Langfuse. Une règle reçoit un message du modèle et renvoie le message corrigé, dont
 response_metadata garde le détail de la correction : guardrails_of et details_of le relisent pour les événements SSE,
 la ligne de commande et Langfuse.
 
 Il ne dépend ni du graphe, ni des outils, ni de la traçabilité : chaque règle se teste seule.
-Les liens et les téléphones sont vérifiés sur les contenus du site, dans server/tools.py.
+Les liens et les téléphones sont vérifiés sur les contenus du site, dans server/tools/site_checks.py.
 """
 from __future__ import annotations
 

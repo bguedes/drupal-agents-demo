@@ -1,7 +1,7 @@
 """Types réutilisables des arguments d'outils : format attendu et normalisation.
 
 Chaque type accepte les variantes courantes (« Actualités », « État civil », espaces en trop) avant la vérification
-stricte. Les schémas de server/tool_schemas.py n'ont plus qu'à les nommer.
+stricte. Les schémas de server/tools/schemas.py n'ont plus qu'à les nommer.
 """
 from __future__ import annotations
 

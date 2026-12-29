@@ -1,7 +1,7 @@
-"""Requêtes et réponses de l'API : le contrat entre server/api.py et ses clients (site React, module Drupal).
+"""Requêtes et réponses de l'API : le contrat entre server/api/app.py et ses clients (site React, module Drupal).
 
 Publiés dans /openapi.json, d'où sont générés les types TypeScript du site : après une modification, lancer
-python scripts/export_openapi.py. Les événements SSE du chat et la demande du CRM sont dans server/schemas.py.
+python scripts/export_openapi.py. Les événements SSE du chat et la demande du CRM sont dans server/core/schemas.py.
 """
 from __future__ import annotations
 

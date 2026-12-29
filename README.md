@@ -242,8 +242,8 @@ mettre `DRUPAL_BASE_URL=http://localhost:8081` dans `.env`.
 ## Site public React
 
 Le dossier [`frontend/`](frontend/README.md) contient le site public de la ville (React, Vite et TypeScript),
-avec l'assistant citoyen intégré. Il passe par l'API FastAPI `server/api.py`, qui sert les contenus Drupal
-(actualités, alertes, démarches, agenda, magazine, pages) et l'assistant. Les règles d'affichage sont dans `server/content.py`
+avec l'assistant citoyen intégré. Il passe par l'API FastAPI `server/api/app.py`, qui sert les contenus Drupal
+(actualités, alertes, démarches, agenda, magazine, pages) et l'assistant. Les règles d'affichage sont dans `server/knowledge/content.py`
 et peuvent resservir aux agents.
 
 - Avec Docker : `docker compose up --build`, puis http://localhost:8082 (API : http://localhost:8000/docs).
@@ -253,7 +253,7 @@ et peuvent resservir aux agents.
 
 | Route | Accès | Rôle |
 |---|---|---|
-| `GET /api/articles`, `/api/alerts`, `/api/demarches`, `/api/events`, `/api/publications`, `/api/content?alias=` | public | Contenus Drupal mis en forme pour le site (règles dans `server/content.py`). |
+| `GET /api/articles`, `/api/alerts`, `/api/demarches`, `/api/events`, `/api/publications`, `/api/content?alias=` | public | Contenus Drupal mis en forme pour le site (règles dans `server/knowledge/content.py`). |
 | `POST /api/chat` | public (mode citoyen) | Un tour de conversation, diffusé en **SSE** : un événement par étape, puis la réponse. |
 | `POST /api/feedback` | public | Retour 👍 / 👎 sur une réponse, enregistré comme score Langfuse. |
 | `GET /api/health` | public | État de l'API et de la traçabilité. |
@@ -274,7 +274,7 @@ facultatif) envoie dans l'ordre :
 | `answer` | réponse finale, `thread_id`, `trace_id` Langfuse ; `trace_url` pour la console interne seulement |
 | `error` | message générique (le détail est dans les journaux du serveur) |
 
-Les événements sont produits par le callback `on_event` de `run_turn`, celui qu'utilise aussi la ligne de commande (`server/chat_stream.py`).
+Les événements sont produits par le callback `on_event` de `run_turn`, celui qu'utilise aussi la ligne de commande (`server/api/chat_stream.py`).
 Le site public n'affiche que l'étape en cours (« Consultation de l'agenda… ») ; les noms d'outils restent techniques.
 Exemple : `curl -N -X POST localhost:8000/api/chat -H "Content-Type: application/json" -d '{"question": "Horaires de la mairie ?"}'`.
 
@@ -285,7 +285,7 @@ uvicorn avec `--proxy-headers --forwarded-allow-ips=<adresse du proxy>`. Les que
 
 ## Traçabilité avec Langfuse
 
-Chaque tour de conversation devient une trace Langfuse (`server/tracing.py`) : routeur, agents, appels au LLM avec
+Chaque tour de conversation devient une trace Langfuse (`server/core/tracing.py`) : routeur, agents, appels au LLM avec
 leurs prompts et leurs jetons, outils avec leurs arguments et résultats.
 
 | Dans Langfuse | Valeur |
@@ -337,10 +337,10 @@ Poser deux fois la même question **dans la même conversation** ne donne pas la
 | Réponse finale | 3,80 euros (tranche C) | identique |
 
 - **Pourquoi le `WARNING`** : `recherche_de_repli` se déclenche quand le modèle s'apprête à répondre sans avoir
-  cherché sur le site **pendant ce tour** (`needs_fallback_search`, `server/guardrails.py`) : les recherches des tours
+  cherché sur le site **pendant ce tour** (`needs_fallback_search`, `server/agents/guardrails.py`) : les recherches des tours
   précédents ne comptent pas. Ce garde-fou corrige le modèle, la trace passe donc en `WARNING`.
   `actualite_plus_recente` ne fait que compléter une recherche : il ne déclenche pas de `WARNING` à lui seul.
-- **Pourquoi l'arbre diffère** : le middleware `RechercheDeRepli` (`server/harness.py`) appelle `search_site` à
+- **Pourquoi l'arbre diffère** : le middleware `RechercheDeRepli` (`server/agents/harness.py`) appelle `search_site` à
   l'intérieur de l'étape `model`, puis relance le modèle, sans passer par l'étape `tools`. Le tour est aussi plus long,
   car le premier appel au modèle traite un contexte plus long et sa réponse est ensuite refaite.
 - **Ce n'est pas une erreur** : la réponse est revérifiée sur le site au lieu d'être reprise de l'historique.
@@ -546,8 +546,8 @@ L'architecture suit cinq principes :
   un modèle de 12 à 14B fiable, et chaque agent testable séparément.
 - **Les faits viennent des outils, pas du modèle.** Le LLM choisit les outils et rédige. Les dates, les champs
   structurés et les contrôles éditoriaux sont calculés par du code.
-- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Les règles sont dans `server/guardrails.py` et
-  `server/tools.py`, et des middlewares LangChain les appliquent (`server/harness.py`). Tous sont signalés dans la trace :
+- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Les règles sont dans `server/agents/guardrails.py` et
+  `server/tools/site_checks.py`, et des middlewares LangChain les appliquent (`server/agents/harness.py`). Tous sont signalés dans la trace :
   - **recherche de repli** : si l'agent Info s'apprête à répondre sans avoir lu le texte du site (mauvais outil,
     filtres trop stricts), le code lance lui-même `search_site` avec la question de l'usager, puis lui redonne la main ;
   - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et
@@ -578,15 +578,15 @@ L'architecture suit cinq principes :
   - **routage de secours** : si la sortie structurée du routeur est inexploitable, des règles choisissent la route.
 - **Le modèle est interchangeable.** Le code parle l'API compatible OpenAI : LM Studio en local, ou en production
   vLLM, un hébergement en France ou l'API Mistral, en changeant l'adresse dans `.env` :
-  seul `server/llm.py` change.
+  seul `server/core/llm.py` change.
 
 ### Flux d'ingestion
 
-1. **Lecture** (`server/drupal_client.py`) : appels `GET /jsonapi/node/{type}` pour les pages, actualités, FAQ,
+1. **Lecture** (`server/knowledge/drupal_client.py`) : appels `GET /jsonapi/node/{type}` pour les pages, actualités, FAQ,
    événements et publications, en
    suivant la pagination JSON:API (`links.next`). Seuls les contenus publiés sont retenus. Sans Drupal, la démo lit
    le même format depuis `data/jsonapi/`.
-2. **Découpage** (`server/index.py`) : un extrait par section de page (titres H2), préfixé du titre de la page pour
+2. **Découpage** (`server/knowledge/index.py`) : un extrait par section de page (titres H2), préfixé du titre de la page pour
    garder le contexte. Les horaires (champ structuré) donnent un extrait à part, de même que la date et le lieu
    d'un événement ou le numéro d'une publication.
 3. **Métadonnées** : chaque extrait garde l'identifiant Drupal, l'URL, le type de contenu, le service et la date de
@@ -695,26 +695,38 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 
 ### Composants
 
+`server/` est rangé en cinq couches, et chacune n'importe que celles situées en dessous d'elle :
+`api` (exposer), `agents` (décider), `tools` (agir), `knowledge` (contenus Drupal), `core` (socle partagé).
+
 | Fichier | Rôle |
 |---|---|
-| `server/config.py` | Configuration (variables d'environnement et `.env`). |
-| `server/drupal_client.py` | Lecture des contenus via JSON:API, depuis une URL ou l'export local. |
-| `server/index.py` | Découpage, embeddings, recherche avec filtres. |
-| `server/vector_store.py` | Stockage des extraits : PostgreSQL + pgvector, ou en mémoire pour les tests. |
-| `server/tools.py` | Outils des agents (voir [Conception des outils](#conception-des-outils)), vérification des liens et des téléphones. |
-| `server/tool_schemas.py` | Schémas Pydantic des arguments des outils, un par outil. |
-| `server/tool_types.py` | Types réutilisables de ces schémas : formats (date, e-mail, numéro) et normalisation des variantes. |
-| `server/tool_errors.py` | Message en français renvoyé au modèle quand ses arguments sont refusés. |
-| `server/schemas.py` | Formats d'échange : décision du routeur, demande du CRM, événements SSE. |
-| `server/graph.py` | Graphe LangGraph : routeur, agents, prompts, mémoire, exécution d'un tour. |
-| `server/harness.py` | Les trois agents (`create_agent`) et leurs garde-fous en middlewares LangChain : quand chaque règle s'applique. |
-| `server/guardrails.py` | Règles des garde-fous, sans dépendance au graphe : quoi vérifier et comment corriger. |
-| `server/fr_dates.py` | Dates en français : écriture, dates et périodes citées dans un texte. |
-| `server/llm.py` | Modèles de chat et d'embeddings, via l'API compatible OpenAI (adresse dans `.env`). |
-| `server/api_schemas.py` | Requêtes et réponses de l'API, publiées dans `/openapi.json`. |
-| `server/api.py`, `server/chat_stream.py` | API FastAPI du site : contenus, chat en SSE, retours usager, routes internes. |
-| `server/content.py` | Règles d'affichage des contenus (actualités, alertes, agenda, magazine), cache des nœuds. |
-| `server/tracing.py` | Traçabilité Langfuse optionnelle : trace par tour, attributs, observation par garde-fou, scores de retour usager. |
+| `server/api/app.py` | API FastAPI du site : contenus, retours usager, routes internes. |
+| `server/api/chat_stream.py` | Chat en SSE : un tour du graphe traduit en événements. |
+| `server/api/models.py` | Requêtes et réponses de l'API, publiées dans `/openapi.json`. |
+| `server/agents/graph.py` | Graphe LangGraph : routeur, agents, prompts, mémoire, exécution d'un tour. |
+| `server/agents/harness.py` | Les trois agents (`create_agent`) et leurs garde-fous en middlewares LangChain : quand chaque règle s'applique. |
+| `server/agents/guardrails.py` | Règles des garde-fous, sans dépendance au graphe : quoi vérifier et comment corriger. |
+| `server/tools/catalog.py` | Outils donnés à chaque agent (voir [Conception des outils](#conception-des-outils)). |
+| `server/tools/search.py` | `search_site` (texte des contenus) et `query_content` (métadonnées). |
+| `server/tools/practical.py` | `get_agenda` et `get_opening_hours`, avec les fermetures exceptionnelles. |
+| `server/tools/crm.py` | `create_request` et `get_request_status`, sur un CRM simulé. |
+| `server/tools/editorial.py` | `list_stale_content`, `compare_sources` et `audit_page`. |
+| `server/tools/site_checks.py` | Liens et téléphones d'une réponse, vérifiés sur les contenus du site. |
+| `server/tools/related_news.py` | Actualités plus récentes sur le même sujet qu'une page. |
+| `server/tools/schemas.py` | Schémas Pydantic des arguments des outils, un par outil. |
+| `server/tools/types.py` | Types réutilisables de ces schémas : formats (date, e-mail, numéro) et normalisation des variantes. |
+| `server/tools/errors.py` | Message en français renvoyé au modèle quand ses arguments sont refusés. |
+| `server/knowledge/drupal_client.py` | Lecture des contenus via JSON:API, depuis une URL ou l'export local. |
+| `server/knowledge/nodes.py` | Contenus gardés en mémoire pour les outils, jusqu'à la réindexation. |
+| `server/knowledge/content.py` | Règles d'affichage des contenus (actualités, alertes, agenda, magazine), cache du site. |
+| `server/knowledge/index.py` | Découpage, embeddings, recherche avec filtres. |
+| `server/knowledge/vector_store.py` | Stockage des extraits : PostgreSQL + pgvector, ou en mémoire pour les tests. |
+| `server/core/config.py` | Configuration (variables d'environnement et `.env`). |
+| `server/core/llm.py` | Modèles de chat et d'embeddings, via l'API compatible OpenAI (adresse dans `.env`). |
+| `server/core/schemas.py` | Formats d'échange : décision du routeur, demande du CRM, événements SSE. |
+| `server/core/guardrail_names.py` | Noms des garde-fous, partagés par les agents, les outils et la traçabilité. |
+| `server/core/fr_dates.py` | Dates en français : écriture, dates et périodes citées dans un texte. |
+| `server/core/tracing.py` | Traçabilité Langfuse optionnelle : trace par tour, attributs, observation par garde-fou, scores de retour usager. |
 | `server/cli.py` | Version ligne de commande. |
 | `frontend/` | Site public React ([README](frontend/README.md)). |
 | `docker/drupal/` | Image Drupal 11 de la démo : installation automatique, types de contenu, import des contenus, module `valmont_copilote`. |
@@ -725,8 +737,8 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | `scripts/init_env.py`, `scripts/carte_index.py` | Création du `.env` et de ses secrets ; carte en 2D de l'index. |
 | `tests/` | Tests sans LLM ni réseau ; détail par fichier dans le [guide du code](docs/guide-du-code.md#14-la-stratégie-de-test). |
 
-**Point d'entrée** : `server/api.py`, dont l'objet `app` est l'application FastAPI (`uvicorn server.api:app`). Le graphe
-des agents est assemblé par `build_graph` dans `server/graph.py` ; l'API, la ligne de commande et l'évaluation passent
+**Point d'entrée** : `server/api/app.py`, dont l'objet `app` est l'application FastAPI (`uvicorn server.api.app:app`). Le graphe
+des agents est assemblé par `build_graph` dans `server/agents/graph.py` ; l'API, la ligne de commande et l'évaluation passent
 toutes par lui.
 
 ### Choix techniques
@@ -766,10 +778,10 @@ Chaque échange qui traverse une frontière a un modèle Pydantic, défini une s
 
 | Échange | Modèle | Ce que ça garantit |
 |---|---|---|
-| Décision du routeur | `RouteDecision` (`server/schemas.py`) | Le schéma est envoyé au serveur de modèles (`response_format` de l'API OpenAI), qui contraint la sortie : l'une des trois routes, rien d'autre. Si la sortie reste inexploitable, des règles choisissent la route et le garde-fou `routage_de_secours` apparaît dans la trace. |
-| Arguments des outils | `server/tool_schemas.py` (types : `server/tool_types.py`, erreurs : `server/tool_errors.py`) | Valeurs possibles (catégories du CRM, types de contenu) et formats (dates, e-mail, numéro de demande) visibles par le LLM dans la description de l'outil. Un argument invalide est refusé avant l'exécution : le modèle reçoit un message en français et corrige son appel. Les variantes courantes (« Actualités », « État civil ») sont ramenées aux valeurs attendues. |
+| Décision du routeur | `RouteDecision` (`server/core/schemas.py`) | Le schéma est envoyé au serveur de modèles (`response_format` de l'API OpenAI), qui contraint la sortie : l'une des trois routes, rien d'autre. Si la sortie reste inexploitable, des règles choisissent la route et le garde-fou `routage_de_secours` apparaît dans la trace. |
+| Arguments des outils | `server/tools/schemas.py` (types : `server/tools/types.py`, erreurs : `server/tools/errors.py`) | Valeurs possibles (catégories du CRM, types de contenu) et formats (dates, e-mail, numéro de demande) visibles par le LLM dans la description de l'outil. Un argument invalide est refusé avant l'exécution : le modèle reçoit un message en français et corrige son appel. Les variantes courantes (« Actualités », « État civil ») sont ramenées aux valeurs attendues. |
 | Demandes du CRM | `Demande` | Chaque lecture et écriture du fichier est validée ; un fichier abîmé arrête l'outil au lieu d'être écrasé. |
-| API et événements SSE | modèles de `server/api_schemas.py` et `server/schemas.py` | Publiés dans `/openapi.json`. Les types TypeScript du site en sont générés (`frontend/src/api/schema.gen.ts`). |
+| API et événements SSE | modèles de `server/api/models.py` et `server/core/schemas.py` | Publiés dans `/openapi.json`. Les types TypeScript du site en sont générés (`frontend/src/api/schema.gen.ts`). |
 
 Après une modification d'un modèle : `python scripts/export_openapi.py`, puis `npm run typecheck` dans `frontend/`.
 Un test échoue tant que les fichiers générés ne sont pas à jour, et le compilateur signale ce qui casse côté site.
@@ -835,10 +847,10 @@ Pour repartir de l'historique initial du CRM : `docker compose down -v` (ou supp
 ## Brancher un vrai Drupal
 
 1. Activer les modules core **JSON:API** et **Serialization**, et donner la permission « Voir le contenu publié »
-   au rôle anonyme (ou ajouter une authentification dans `server/drupal_client.py`).
+   au rôle anonyme (ou ajouter une authentification dans `server/knowledge/drupal_client.py`).
 2. Vérifier que `GET /jsonapi/node/page` répond. Les étiquettes en taxonomie sont prises en charge
-   (`?include=field_tags`). Adapter `DRUPAL_BUNDLES` (`server/config.py`) et les noms de champs
-   (`field_service`, `field_horaires`, `field_meta_description`, dans `server/drupal_client.py`) selon le site.
+   (`?include=field_tags`). Adapter `DRUPAL_BUNDLES` (`server/core/config.py`) et les noms de champs
+   (`field_service`, `field_horaires`, `field_meta_description`, dans `server/knowledge/drupal_client.py`) selon le site.
 3. Renseigner `DRUPAL_BASE_URL` dans `.env` (et, avec Docker, `DOCKER_DRUPAL_BASE_URL`),
    puis lancer `./run.sh reindex`.
 

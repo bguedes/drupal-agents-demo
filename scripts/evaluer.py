@@ -215,7 +215,7 @@ def main() -> None:
     parser.add_argument("--local", action="store_true", help="sans Langfuse")
     args = parser.parse_args()
     cases = [{"mode": "citoyen", **c} for c in load_cases(args.ids)]
-    os.environ.update(FIXED_ENV)  # avant l'import de server.config, qui lit ces variables
+    os.environ.update(FIXED_ENV)  # avant l'import de server.core.config, qui lit ces variables
     from server.core import config, tracing
     if args.local:
         config.LANGFUSE_PUBLIC_KEY = config.LANGFUSE_SECRET_KEY = ""

@@ -4,7 +4,8 @@ Chaque garde-fou est une classe qui enveloppe l'appel au modèle (wrap_model_cal
 create_agent construit la boucle « modèle -> outils -> modèle » de chaque agent et compose ses middlewares dans
 l'ordre de la liste (la première est la plus extérieure : elle voit la requête en premier, la réponse en dernier).
 
-Les règles métier sont dans server/guardrails.py (et server/tools.py pour les liens et les téléphones) ; ici, seulement le
+Les règles métier sont dans server/agents/guardrails.py (et server/tools/site_checks.py pour les liens et les
+téléphones) ; ici, seulement le
 moment où elles s'appliquent. Chaque garde-fou déclenché est marqué dans response_metadata (relu par
 guardrails.guardrails_of pour le flux SSE) et enregistré dans Langfuse avec l'avant et l'après.
 
@@ -110,7 +111,8 @@ class BlocsOutilRetires(_CorrigeReponse):
 
 
 class _TexteVerifie(_CorrigeReponse):
-    """Base des garde-fous qui vérifient le texte de la réponse finale sur les contenus du site (server/tools.py)."""
+    """Base des garde-fous qui vérifient le texte de la réponse finale sur les contenus du site
+    (server/tools/site_checks.py)."""
     cle: str  # clé de response_metadata, voir guardrails.METADATA_KEYS
 
     @staticmethod

@@ -6,8 +6,8 @@
     mode « editorial » : agent Copilote éditorial <-> outils d'audit
 
 Chaque agent est une boucle « LLM avec outils -> exécution des outils -> LLM » jusqu'à la réponse finale,
-construite par create_agent (LangChain v1) ; ses garde-fous sont des middlewares (server/harness.py),
-dont les règles sont dans server/guardrails.py.
+construite par create_agent (LangChain v1) ; ses garde-fous sont des middlewares (server/agents/harness.py),
+dont les règles sont dans server/agents/guardrails.py.
 """
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ def off_topic(state: State) -> dict:
     return {"messages": [AIMessage(OFF_TOPIC)]}
 
 
-# Agents construits avec create_agent (server/harness.py) : chaque nœud est un sous-graphe « model <-> tools »
+# Agents construits avec create_agent (server/agents/harness.py) : chaque nœud est un sous-graphe « model <-> tools »
 AGENTS = {"agent_info", "agent_demarches", "agent_editorial"}
 
 

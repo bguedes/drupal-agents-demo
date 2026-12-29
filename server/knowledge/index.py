@@ -1,5 +1,5 @@
 """Indexation vectorielle des contenus Drupal : découpage, embeddings du serveur de modèles, stockage dans
-PostgreSQL + pgvector (server/vector_store.py), recherche filtrée par les métadonnées Drupal."""
+PostgreSQL + pgvector (server/knowledge/vector_store.py), recherche filtrée par les métadonnées Drupal."""
 from __future__ import annotations
 
 import hashlib

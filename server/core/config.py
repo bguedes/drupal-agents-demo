@@ -57,7 +57,7 @@ TODAY_FR = f"{long_date(TODAY)} ({TODAY:%d/%m/%Y})"
 # contributeur demande un autre seuil dans sa question
 STALE_MONTHS = int(os.getenv("STALE_MONTHS") or 12)
 
-# Traçabilité Langfuse (optionnelle : sans clés, désactivée). Voir server/tracing.py.
+# Traçabilité Langfuse (optionnelle : sans clés, désactivée). Voir server/core/tracing.py.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
 # Adresse vue par l'application (depuis un conteneur : http://host.docker.internal:3000)
