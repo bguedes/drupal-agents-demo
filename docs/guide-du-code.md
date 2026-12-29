@@ -490,6 +490,135 @@ Le code sépare trois questions :
 Un appel refusé par son schéma apparaît aussi dans Langfuse, sous le nom `arguments_refuses`, mais sans tag : le modèle se
 corrige lui-même au tour suivant.
 
+### Comprendre les middlewares, pas à pas
+
+**L'idée.** Un middleware est un morceau de code placé entre l'agent et ce qu'il appelle : le modèle ou un outil. On peut le
+comparer à un relecteur placé entre un rédacteur et l'imprimeur : il voit passer chaque texte, et peut le laisser tel
+quel, le corriger, ou le renvoyer au rédacteur. Le rédacteur et l'imprimeur, eux, ne changent pas de méthode.
+
+**Le problème résolu.** `create_agent` écrit la boucle à notre place : appeler le modèle, exécuter les outils demandés,
+recommencer jusqu'à la réponse. Mais on veut agir au milieu de cette boucle, par exemple retirer un lien inventé. Les
+middlewares sont les emplacements prévus pour cela, sans réécrire la boucle.
+
+**Où peut-on se brancher ?** LangChain propose six points d'accroche :
+
+```mermaid
+flowchart TD
+    Q([question]) --> BA[before_agent]
+    BA --> BM[before_model]
+    BM --> WM["wrap_model_call<br/>autour du modèle"]
+    WM --> AM[after_model]
+    AM -->|outil demandé| WT["wrap_tool_call<br/>autour de l'outil"]
+    WT --> BM
+    AM -->|réponse finale| AA[after_agent]
+    AA --> R([réponse])
+```
+
+| Point d'accroche | Quand | Dans la démo |
+|---|---|---|
+| `before_agent`, `after_agent` | Une fois par question, au début et à la fin | Non utilisés. Pourraient servir à masquer des données personnelles, ou à vérifier une seule fois la réponse finale |
+| `before_model`, `after_model` | Avant et après chaque appel au modèle | Non utilisés : `wrap_model_call` couvre les deux |
+| `wrap_model_call` | **Autour** de chaque appel au modèle | 11 middlewares |
+| `wrap_tool_call` | **Autour** de chaque appel à un outil | 1 middleware : `ArgumentsRefuses` |
+
+**Le plus petit exemple.** Ce middleware ne corrige rien, il montre seulement où l'on se trouve :
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+
+class Observateur(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        print("avant : le modèle va lire", len(request.messages), "message(s)")
+        response = handler(request)          # c'est ici que le modèle est appelé
+        print("après : le modèle a répondu")
+        return response
+
+agent = create_agent(model, tools, middleware=[Observateur()])
+```
+
+Tout tient dans deux paramètres :
+
+- `request` : ce qui va être envoyé au modèle (messages, outils, état de la conversation) ;
+- `handler` : la fonction qui appelle réellement le modèle. Le middleware décide de l'appeler une fois, deux fois, ou pas
+  du tout. C'est ce qui le rend plus puissant qu'une simple étape « avant » ou « après ».
+
+Les exemples suivants viennent de `server/agents/harness.py`, simplifiés (sans la trace Langfuse).
+
+**Exemple 1 : modifier ce que le modèle reçoit.** On agit avant `handler`. Le modèle ne lit que les derniers messages, mais
+la conversation complète reste en mémoire :
+
+```python
+class FenetreHistorique(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        return handler(request.override(messages=recent_messages(request.messages)))
+```
+
+**Exemple 2 : corriger ce que le modèle répond.** On agit après `handler`. Un lien inventé est retiré avant que quiconque
+ne le voie :
+
+```python
+class LiensInconnusRetires(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        response = handler(request)
+        message = response.result[-1]
+        if not message.tool_calls:           # seulement la réponse finale, pas une demande d'outil
+            message.content, retires = sanitize_links(message.content)
+        return response
+```
+
+Dans le vrai code, cette mécanique est écrite une seule fois, dans la classe de base `_CorrigeReponse` : chaque garde-fou
+de ce type ne fournit que sa règle.
+
+**Exemple 3 : rappeler le modèle.** On appelle `handler` deux fois. Si le modèle allait répondre sans avoir lu le site, sa
+réponse est écartée, le harness lance la recherche, puis le modèle répond avec le résultat sous les yeux :
+
+```python
+class RechercheDeRepli(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        response = handler(request)
+        if response.result[-1].tool_calls or not needs_fallback_search(request.state["messages"]):
+            return response                  # le modèle a fait son travail : rien à corriger
+        extra = [...]                        # l'appel à search_site et son résultat
+        second = handler(request.override(messages=[*request.messages, *extra]))
+        return ModelResponse(result=[*extra, *second.result])
+```
+
+**Exemple 4 : empêcher l'exécution d'un outil.** On n'appelle pas `handler`. Si les arguments sont faux, l'outil n'est jamais
+exécuté, et le modèle reçoit une explication qui lui permet de se corriger :
+
+```python
+class ArgumentsRefuses(AgentMiddleware):
+    def wrap_tool_call(self, request, handler):
+        call = request.tool_call
+        try:
+            request.tool.args_schema.model_validate(call["args"])
+        except ValidationError as exc:
+            explication = ...                # message en français : champ faux, valeur attendue
+            return ToolMessage(explication, tool_call_id=call["id"], status="error")
+        return handler(request)              # arguments corrects : l'outil est exécuté
+```
+
+**Plusieurs middlewares : l'ordre compte.** Ils s'emboîtent comme des poupées russes. Le premier de la liste est le plus
+extérieur : il voit la requête en premier et la réponse en dernier.
+
+```text
+middleware=[LiensInconnusRetires(), LiensRepares()]
+
+requête  →  LiensInconnusRetires  →  LiensRepares  →  modèle
+réponse  ←  LiensInconnusRetires  ←  LiensRepares  ←  modèle
+```
+
+Un lien abîmé est donc d'abord réparé, puis les liens encore inconnus sont retirés. Dans l'ordre inverse, un lien réparable
+serait supprimé avant d'avoir pu être réparé.
+
+**Pourquoi `wrap_model_call` plutôt que `after_model` ?** Quand `after_model` s'exécute, la réponse est déjà enregistrée dans
+l'état de l'agent : il faudrait la remplacer après coup. Avec `wrap_model_call`, elle est corrigée avant d'être enregistrée,
+et le modèle peut être rappelé au même endroit.
+
+**Ce qui n'est pas un middleware.** `routage_de_secours` est dans le routeur, qui est un nœud LangGraph et non un agent.
+`actualite_plus_recente` est dans les outils, car il complète leur résultat.
+
 ### Le cas des tarifs de la cantine : deux garde-fous pour une même erreur
 
 Question : « Combien coûte la cantine avec un quotient familial de 800 euros ? ». La page des tarifs date de 2024 ;
@@ -1107,6 +1236,12 @@ un jeu d'évaluation enrichi de questions ambiguës.
 Le middleware `ArgumentsRefuses` valide avec le schéma Pydantic avant d'exécuter. Le modèle reçoit un message en français qui dit
 quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : « trottoir » corrigé en
 « encombrants ».
+
+**Avez-vous utilisé les middlewares de LangChain ?**
+Oui, mes garde-fous sont des middlewares : du code placé entre l'agent et le modèle, ou entre l'agent et un outil. J'ai
+choisi `wrap_model_call` parce qu'il permet de corriger la réponse avant qu'elle n'entre en mémoire, et de rappeler le modèle
+si nécessaire ; `wrap_tool_call` refuse un appel d'outil dont les arguments sont faux. Explication pas à pas et exemples de
+code dans la [partie 7](#comprendre-les-middlewares-pas-à-pas).
 
 **Pourquoi pas Deep Agents de LangChain pour les garde-fous ?**
 Deep Agents est une surcouche de `create_agent` : les garde-fous personnalisés s'y écrivent avec les mêmes middlewares, et
