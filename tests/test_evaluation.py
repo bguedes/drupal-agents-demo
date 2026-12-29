@@ -9,8 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import evaluer
 from langchain_core.messages import AIMessage
 
-from server import config, tools
-from server import graph as G
+from server.agents import graph as G
+from server.core import config
+from server.knowledge import nodes
+from server.tools import catalog
 
 
 def out(answer="", route="info", tools=(), **extra):
@@ -56,8 +58,8 @@ def test_reference_questions_match_the_site():
     """Une faute de frappe dans le jeu (page, outil, critère) ferait échouer une bonne réponse."""
     cases = evaluer.load_cases()
     assert len({c["id"] for c in cases}) == len(cases) >= 15
-    paths = {n.url.removeprefix(config.SITE_URL) for n in tools._nodes()}
-    names = {t.name for t in tools.CITIZEN_INFO_TOOLS + tools.DEMARCHES_TOOLS + tools.EDITORIAL_TOOLS}
+    paths = {n.url.removeprefix(config.SITE_URL) for n in nodes.all_nodes()}
+    names = {t.name for t in catalog.CITIZEN_INFO_TOOLS + catalog.DEMARCHES_TOOLS + catalog.EDITORIAL_TOOLS}
     for case in cases:
         expected = case["attendu"]
         assert set(expected) <= {"route", "faits", "sources", "outils", "outils_interdits", "interdits"}, case["id"]

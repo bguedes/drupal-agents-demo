@@ -863,7 +863,7 @@
     },
     "/api/chat": {
       "post": {
-        "description": "Un tour de conversation, diffusé en SSE (voir server/chat_stream.py pour la liste des événements).",
+        "description": "Un tour de conversation, diffusé en SSE (voir server/api/chat_stream.py pour la liste des événements).",
         "operationId": "chat_api_chat_post",
         "requestBody": {
           "content": {

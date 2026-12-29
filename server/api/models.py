@@ -1,7 +1,7 @@
-"""Requêtes et réponses de l'API : le contrat entre server/api.py et ses clients (site React, module Drupal).
+"""Requêtes et réponses de l'API : le contrat entre server/api/app.py et ses clients (site React, module Drupal).
 
 Publiés dans /openapi.json, d'où sont générés les types TypeScript du site : après une modification, lancer
-python scripts/export_openapi.py. Les événements SSE du chat et la demande du CRM sont dans server/schemas.py.
+python scripts/export_openapi.py. Les événements SSE du chat et la demande du CRM sont dans server/core/schemas.py.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .tracing import MAX_COMMENT_CHARS
+from ..core.tracing import MAX_COMMENT_CHARS
 
 MAX_QUESTION_CHARS = 1000
 # Identifiants de conversation générés par le serveur (uuid4 hex) : impossibles à deviner, donc à partager par erreur

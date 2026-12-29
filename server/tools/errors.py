@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from langgraph.prebuilt.tool_node import ToolInvocationError
 
-from .schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN
-from .tool_types import DATE_OR_EMPTY
+from ..core.schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN
+from .types import DATE_OR_EMPTY
 
 FORMAT_HINTS = {
     DATE_OR_EMPTY: "une date au format AAAA-MM-JJ, ou une valeur vide",

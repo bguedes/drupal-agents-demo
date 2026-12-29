@@ -1,5 +1,5 @@
 """Indexation vectorielle des contenus Drupal : découpage, embeddings du serveur de modèles, stockage dans
-PostgreSQL + pgvector (server/vector_store.py), recherche filtrée par les métadonnées Drupal."""
+PostgreSQL + pgvector (server/knowledge/vector_store.py), recherche filtrée par les métadonnées Drupal."""
 from __future__ import annotations
 
 import hashlib
@@ -10,9 +10,9 @@ from functools import lru_cache
 
 from datetime import date
 
-from . import config
+from ..core import config
+from ..core.fr_dates import date_span, long_date
 from .drupal_client import Node, load_nodes
-from .fr_dates import date_span, long_date
 from .vector_store import Chunk, Filters, make_store
 
 INDEX_VERSION = "v4"  # à incrémenter quand les métadonnées indexées changent (force la reconstruction)
@@ -43,7 +43,7 @@ class _FakeEmbeddings:
 def embeddings():
     if config.EMBED_MODEL == "fake":
         return _FakeEmbeddings()
-    from .llm import embedding_model
+    from ..core.llm import embedding_model
     return embedding_model()
 
 

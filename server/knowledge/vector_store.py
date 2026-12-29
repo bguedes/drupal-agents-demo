@@ -1,6 +1,6 @@
 """Stockage des extraits vectorisés : PostgreSQL + pgvector (démo), ou en mémoire (tests, lancement sans base).
 
-Les deux implémentations ont la même interface (replace, query, stored_key) : server/index.py ne sait pas laquelle
+Les deux implémentations ont la même interface (replace, query, stored_key) : server/knowledge/index.py ne sait pas laquelle
 il utilise. PostgreSQL est choisi quand VECTOR_DB_URL est renseignée (docker-compose.yml le fait pour l'API).
 
 Recherche exacte (parcours de tous les extraits, distance cosinus) : à quelques centaines d'extraits, c'est plus

@@ -14,9 +14,9 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from langchain_core.messages import AIMessage
 
-from server import config, tracing
-from server import graph as G
-from server.guardrails import GUARDRAIL_LINKS, GUARDRAIL_NEWER
+from server.agents import graph as G
+from server.agents.guardrails import GUARDRAIL_LINKS, GUARDRAIL_NEWER
+from server.core import config, tracing
 
 
 @pytest.fixture

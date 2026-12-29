@@ -1,6 +1,6 @@
 """Diffusion d'un tour de conversation en Server-Sent Events (SSE) : un événement par étape des agents.
 
-Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de server/schemas.py
+Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de server/core/schemas.py
 (SSE_EVENTS) et publiés dans /openapi.json :
   start        {thread_id, mode}                      début du tour
   route        {node, route}                          décision du routeur (info, demarche, hors_sujet)
@@ -32,10 +32,10 @@ from collections.abc import Callable, Iterator
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel
 
-from . import graph as G
-from .guardrails import GuardrailNotice, details_of, guardrails_of
-from .schemas import (SSE_EVENTS, AnswerEvent, ErrorEvent, GuardrailEvent, RouteEvent, StartEvent, ToolCallEvent,
-                      ToolResultEvent)
+from ..agents import graph as G
+from ..agents.guardrails import GuardrailNotice, details_of, guardrails_of
+from ..core.schemas import (SSE_EVENTS, AnswerEvent, ErrorEvent, GuardrailEvent, RouteEvent, StartEvent, ToolCallEvent,
+                            ToolResultEvent)
 
 log = logging.getLogger("valmont.sse")
 

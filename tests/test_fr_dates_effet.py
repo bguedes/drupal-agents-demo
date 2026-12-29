@@ -1,9 +1,9 @@
-"""Dates d'effet citées dans un texte (server.fr_dates.effective_dates), utilisées par compare_sources."""
+"""Dates d'effet citées dans un texte (server.core.fr_dates.effective_dates), utilisées par compare_sources."""
 from datetime import date
 
 import pytest
 
-from server.fr_dates import effective_dates
+from server.core.fr_dates import effective_dates
 
 
 @pytest.mark.parametrize("text, expected", [

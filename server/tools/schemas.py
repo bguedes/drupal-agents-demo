@@ -1,14 +1,14 @@
 """Arguments des outils : le contrat entre le LLM et chaque outil.
 
 Ces schémas sont envoyés au LLM avec la description de l'outil : il connaît les valeurs et les formats acceptés avant
-d'appeler. Un argument invalide est refusé avant l'exécution (message au modèle : server/tool_errors.py).
-Une valeur vide ("") signifie « pas de filtre ». Types réutilisables : server/tool_types.py.
+d'appeler. Un argument invalide est refusé avant l'exécution (message au modèle : server/tools/errors.py).
+Une valeur vide ("") signifie « pas de filtre ». Types réutilisables : server/tools/types.py.
 """
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .tool_types import CategoryArg, ContentTypeArg, DateArg, EmailArg, RequestNumberArg, Text
+from .types import CategoryArg, ContentTypeArg, DateArg, EmailArg, RequestNumberArg, Text
 
 
 # ---------------------------------------------------------------- agent Info

@@ -4,7 +4,8 @@ Chaque garde-fou est une classe qui enveloppe l'appel au modèle (wrap_model_cal
 create_agent construit la boucle « modèle -> outils -> modèle » de chaque agent et compose ses middlewares dans
 l'ordre de la liste (la première est la plus extérieure : elle voit la requête en premier, la réponse en dernier).
 
-Les règles métier sont dans server/guardrails.py (et server/tools.py pour les liens et les téléphones) ; ici, seulement le
+Les règles métier sont dans server/agents/guardrails.py (et server/tools/site_checks.py pour les liens et les
+téléphones) ; ici, seulement le
 moment où elles s'appliquent. Chaque garde-fou déclenché est marqué dans response_metadata (relu par
 guardrails.guardrails_of pour le flux SSE) et enregistré dans Langfuse avec l'avant et l'après.
 
@@ -25,14 +26,15 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from pydantic import BaseModel, ValidationError
 
+from ..core.tracing import record_guardrail
+from ..tools.catalog import CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS
+from ..tools.errors import tool_argument_error
+from ..tools.search import search_site
+from ..tools.site_checks import repair_links, sanitize_links, sanitize_phones
 from .guardrails import (EMAIL_QUESTION, GUARDRAIL_DETAILS, GUARDRAIL_EMAIL, GUARDRAIL_FALLBACK, correct_month_dates,
                          details_of, drop_unrequested_filters, flag_unsourced_dates, guardrails_of, invented_emails,
                          needs_fallback_search, recent_messages, refuse_invented_email, repair_text_tool_call,
                          strip_tool_blocks, turn_messages)
-from .tool_errors import tool_argument_error
-from .tools import (CITIZEN_INFO_TOOLS, DEMARCHES_TOOLS, EDITORIAL_TOOLS, repair_links, sanitize_links,
-                    sanitize_phones, search_site)
-from .tracing import record_guardrail
 
 Handler = Callable[[ModelRequest], ModelResponse]
 
@@ -109,7 +111,8 @@ class BlocsOutilRetires(_CorrigeReponse):
 
 
 class _TexteVerifie(_CorrigeReponse):
-    """Base des garde-fous qui vérifient le texte de la réponse finale sur les contenus du site (server/tools.py)."""
+    """Base des garde-fous qui vérifient le texte de la réponse finale sur les contenus du site
+    (server/tools/site_checks.py)."""
     cle: str  # clé de response_metadata, voir guardrails.METADATA_KEYS
 
     @staticmethod
@@ -143,7 +146,7 @@ class TelephonesVerifies(_TexteVerifie):
 
 class ArgumentsRefuses(AgentMiddleware):
     """Arguments refusés par le schéma Pydantic de l'outil : le modèle reçoit l'explication de
-    tool_errors.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
+    tools.errors.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
 
     def wrap_tool_call(self, request: ToolCallRequest, handler):
         call, schema = request.tool_call, getattr(request.tool, "args_schema", None)

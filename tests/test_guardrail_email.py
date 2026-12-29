@@ -1,9 +1,10 @@
 """Garde-fou « email_non_fourni » : une demande n'est jamais créée avec une adresse que l'usager n'a pas donnée."""
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server import chat_stream, config, tools
-from server import graph as G
-from server import guardrails as R
+from server.agents import graph as G, guardrails as R
+from server.api import chat_stream
+from server.core import config
+from server.tools import crm
 
 ARGS = {"category": "proprete", "description": "Dépôt sauvage au bout de la rue Victor-Hugo",
         "citizen_name": "Ana Lopez"}
@@ -41,7 +42,7 @@ def _turn(monkeypatch, tmp_path, llm, *questions):
     for q in questions:
         result = G.run_turn_traced(graph, q, "citoyen", "email", on_event=lambda node, item: seen.append(item))
     guardrails = [g for item in seen for g in R.guardrails_of(item)]
-    return result, guardrails, len(tools.load_crm())
+    return result, guardrails, len(crm.load_crm())
 
 
 def test_invented_email_is_refused_and_asked_again(monkeypatch, tmp_path):
@@ -73,7 +74,7 @@ def test_email_given_in_an_earlier_turn_is_accepted(monkeypatch, tmp_path):
     llm.emails = ["ana@example.com"]
     G.run_turn_traced(graph, "Dépôt sauvage au bout de la rue Victor-Hugo", "citoyen", "fil",
                       on_event=lambda node, item: seen.append(item))
-    assert [g for item in seen for g in R.guardrails_of(item)] == [] and len(tools.load_crm()) == 7
+    assert [g for item in seen for g in R.guardrails_of(item)] == [] and len(crm.load_crm()) == 7
 
 
 def test_only_create_request_is_checked():

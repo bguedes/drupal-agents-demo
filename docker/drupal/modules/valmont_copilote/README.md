@@ -74,7 +74,7 @@ docker compose up -d --build drupal
    ```
 
 5. Si les types de contenu diffèrent de ceux de la démo, adapter la constante `BUNDLES` de `src/ContentReview.php`,
-   comme `DRUPAL_BUNDLES` dans `server/config.py`. La liste cherche la meta description dans le champ
+   comme `DRUPAL_BUNDLES` dans `server/core/config.py`. La liste cherche la meta description dans le champ
    `field_meta_description`.
 
 Les réponses arrivent au fil de l'eau (SSE) : un proxy placé devant Drupal ne doit pas les mettre en tampon, et son

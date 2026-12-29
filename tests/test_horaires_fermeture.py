@@ -5,14 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from server import config, tools
-from server import graph as G
-from server import guardrails as R
-from server.fr_dates import cited_periods
+from server.agents import graph as G, guardrails as R
+from server.core import config, fr_dates
+from server.core.fr_dates import cited_periods
+from server.knowledge import nodes
+from server.tools import practical
 
 
 def _hours(service, **args):
-    return tools.get_opening_hours.invoke({"type": "tool_call", "id": "h1", "name": "get_opening_hours",
+    return practical.get_opening_hours.invoke({"type": "tool_call", "id": "h1", "name": "get_opening_hours",
                                            "args": {"service": service, **args}})
 
 
@@ -46,10 +47,10 @@ def test_the_closure_comes_before_the_usual_hours(monkeypatch, today, valid):
 @pytest.mark.parametrize("text", ["La piscine sera fermée samedi.", "La piscine est fermée le 3 et le 10 mars 2027.",
                                   "La piscine sera fermée. Le festival a lieu du 3 au 5 mars 2027."])
 def test_unclear_closure_dates_are_not_interpreted(text):
-    page = next(n for n in tools._nodes() if n.alias == "/sport/piscine")
+    page = next(n for n in nodes.all_nodes() if n.alias == "/sport/piscine")
     news = SimpleNamespace(title="Fermeture de la piscine", text=text, url="https://exemple.fr/actualites/fermeture")
-    assert tools.closure_period(news) is None
-    closure, hours = tools.closure_lines(page, [news], "9h-12h")
+    assert practical.closure_period(news) is None
+    closure, hours = practical.closure_lines(page, [news], "9h-12h")
     assert text in closure and "FERMÉ du" not in closure and "OUVERT en dehors de cette fermeture" in hours
 
 
@@ -59,7 +60,7 @@ def test_unclear_closure_dates_are_not_interpreted(text):
 def test_the_code_compares_the_requested_day_with_the_closure(monkeypatch, day, closed):
     """Essai réel : « fermée jusqu'au 4 janvier, elle ne sera donc pas ouverte le 6 janvier »."""
     monkeypatch.setattr(config, "TODAY", date(2026, 12, 15))
-    message, asked = _hours("piscine", day=day), tools.long_date(date.fromisoformat(day))
+    message, asked = _hours("piscine", day=day), fr_dates.long_date(date.fromisoformat(day))
     assert (f"FERMÉ le {asked}" in message.content) is closed
     assert (f"pas de fermeture exceptionnelle le {asked}" in message.content) is not closed
     assert R.guardrails_of(message) == ([R.GUARDRAIL_NEWER] if closed else [])
@@ -89,7 +90,7 @@ def test_other_services_get_no_closure(monkeypatch, service):
 
 
 def test_agents_know_the_day_of_the_week():
-    day = tools.long_date(config.TODAY)  # « mardi 22 décembre 2026 »
+    day = fr_dates.long_date(config.TODAY)  # « mardi 22 décembre 2026 »
     assert day.split()[0] in ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
     for prompt in (G.INFO_PROMPT, G.DEMARCHES_PROMPT, G.EDITORIAL_PROMPT):
         assert day in prompt

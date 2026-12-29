@@ -8,16 +8,16 @@ données et SQL.
 Sommaire :
 
 1. [Vue d'ensemble](#1-vue-densemble)
-2. [Ordre de lecture conseillé](#2-ordre-de-lecture-conseillé)
+2. [Organisation du code et ordre de lecture](#2-organisation-du-code-et-ordre-de-lecture)
 3. [Parcours complet d'une question](#3-parcours-complet-dune-question)
-4. [Le graphe LangGraph](#4-le-graphe-langgraph-servergraphpy)
-5. [Les outils](#5-les-outils-servertoolspy)
+4. [Le graphe LangGraph](#4-le-graphe-langgraph-serveragentsgraphpy)
+5. [Les outils](#5-les-outils-servertools)
 6. [Les contrats Pydantic](#6-les-contrats-pydantic)
 7. [Le harness : garde-fous déterministes](#7-le-harness--garde-fous-déterministes)
-8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-serverindexpy)
-9. [La lecture de Drupal](#9-la-lecture-de-drupal-serverdrupal_clientpy-et-servercontentpy)
-10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-serverapipy-et-serverchat_streampy)
-11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-servertracingpy)
+8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-serverknowledgeindexpy)
+9. [La lecture de Drupal](#9-la-lecture-de-drupal-serverknowledgedrupal_clientpy-et-serverknowledgecontentpy)
+10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-serverapiapppy-et-serverapichat_streampy)
+11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-servercoretracingpy)
 12. [Le site React](#12-le-site-react-frontend)
 13. [L'infrastructure Docker](#13-linfrastructure-docker)
 14. [La stratégie de test](#14-la-stratégie-de-test)
@@ -64,24 +64,39 @@ Les principes de conception se lisent partout dans le code :
 5. **Tout se teste hors ligne**, avec un LLM simulé et des embeddings factices. La qualité des réponses se mesure à
    part, avec le vrai modèle et des conversations de référence.
 
-## 2. Ordre de lecture conseillé
+## 2. Organisation du code et ordre de lecture
+
+Le serveur est rangé en cinq couches. Une couche n'importe que celles situées en dessous d'elle :
+`tests/test_architecture.py` le vérifie. L'arborescence se lit comme le trajet d'une question.
+
+| Couche | Rôle | Contenu |
+|---|---|---|
+| `server/api/` | **Exposer** | Routes HTTP (`app.py`), contrats (`models.py`), flux SSE (`chat_stream.py`) |
+| `server/agents/` | **Décider** | Graphe (`graph.py`), middlewares (`harness.py`), règles des garde-fous (`guardrails.py`) |
+| `server/tools/` | **Agir** | Outils par thème, leur répartition entre agents (`catalog.py`), leurs contrats (`schemas.py`, `types.py`, `errors.py`), vérifications sur le site (`site_checks.py`, `related_news.py`) |
+| `server/knowledge/` | **Savoir** | Contenus Drupal : lecture (`drupal_client.py`), cache des outils (`nodes.py`), affichage (`content.py`), index (`index.py`, `vector_store.py`) |
+| `server/core/` | **Socle** | Configuration, modèles, formats d'échange, dates, traçabilité, noms des garde-fous |
+
+`server/cli.py` est un second point d'entrée, au même niveau que l'API.
+
+### Ordre de lecture conseillé
 
 | Ordre | Fichier | Pourquoi à ce moment |
 |---|---|---|
-| 1 | `server/graph.py`, `server/harness.py`, `server/guardrails.py` | Le cœur : état, routeur, exécution d'un tour ; agents et middlewares ; règles des garde-fous. |
-| 2 | `server/tools.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
-| 3 | `server/tool_schemas.py`, `server/schemas.py`, `server/api_schemas.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE, requêtes et réponses de l'API. Détails : `server/tool_types.py`, `server/tool_errors.py`. |
-| 4 | `server/index.py` | Le découpage et la recherche sémantique filtrée. |
-| 5 | `server/drupal_client.py`, `server/content.py` | D'où viennent les données et comment elles sont mises en forme. |
-| 6 | `server/chat_stream.py`, `server/api.py` | Comment un tour du graphe devient un flux SSE, et la protection de l'API. |
-| 7 | `server/tracing.py` | L'observabilité, sans jamais devenir un point de panne. |
+| 1 | `server/agents/graph.py`, `server/agents/harness.py`, `server/agents/guardrails.py` | Le cœur : état, routeur, exécution d'un tour ; agents et middlewares ; règles des garde-fous. |
+| 2 | `server/tools/catalog.py`, puis `search.py`, `practical.py`, `crm.py`, `editorial.py` | Ce que les agents peuvent faire, et comment les descriptions orientent le modèle. |
+| 3 | `server/tools/schemas.py`, `server/core/schemas.py`, `server/api/models.py` | Les contrats : arguments des outils, routeur, CRM, événements SSE, requêtes et réponses de l'API. Détails : `server/tools/types.py`, `server/tools/errors.py`. |
+| 4 | `server/knowledge/index.py` | Le découpage et la recherche sémantique filtrée. |
+| 5 | `server/knowledge/drupal_client.py`, `server/knowledge/content.py` | D'où viennent les données et comment elles sont mises en forme. |
+| 6 | `server/api/chat_stream.py`, `server/api/app.py` | Comment un tour du graphe devient un flux SSE, et la protection de l'API. |
+| 7 | `server/core/tracing.py` | L'observabilité, sans jamais devenir un point de panne. |
 | 8 | `frontend/src/api/` | Le client du flux SSE et les types générés. |
 | 9 | `tests/`, `evals/questions.json` | Les tests documentent les comportements attendus, garde-fous compris ; le jeu d'évaluation, les réponses attendues du vrai modèle. |
 
-Point d'entrée du serveur : `uvicorn server.api:app`, l'objet `app` de `server/api.py`.
+Point d'entrée du serveur : `uvicorn server.api.app:app`, l'objet `app` de `server/api/app.py`.
 
-Modules secondaires : `server/config.py` (variables d'environnement, lecture de `.env`), `server/llm.py` (fabrique des
-modèles), `server/fr_dates.py` (dates en français), `server/cli.py` (ligne de commande avec trace).
+Modules secondaires : `server/core/config.py` (variables d'environnement, lecture de `.env`), `server/core/llm.py` (fabrique des
+modèles), `server/core/fr_dates.py` (dates en français), `server/cli.py` (ligne de commande avec trace).
 
 ## 3. Parcours complet d'une question
 
@@ -121,8 +136,8 @@ sequenceDiagram
 1. **Le site** (`frontend/src/api/site.ts`) envoie un `POST /api/chat` avec la question et, s'il en a un,
    l'identifiant de conversation gardé dans le `sessionStorage`. `EventSource` ne sait faire que des `GET` :
    le flux est donc lu à la main dans `frontend/src/api/sse.ts`.
-2. **L'API** (`server/api.py`, fonction `chat`) valide la requête avec le modèle `ChatRequest`
-   (`server/api_schemas.py`) : question de 1 à 1000 caractères, identifiant de conversation au format uuid4
+2. **L'API** (`server/api/app.py`, fonction `chat`) valide la requête avec le modèle `ChatRequest`
+   (`server/api/models.py`) : question de 1 à 1000 caractères, identifiant de conversation au format uuid4
    hexadécimal. Le mode éditorial exige le jeton interne. Ensuite viennent la limite de débit par adresse IP (`RateLimiter`, fenêtre glissante d'une minute) et
    un créneau parmi `CHAT_CONCURRENCY` (deux par défaut) : un LLM local sur une carte graphique ne sert pas dix
    requêtes à la fois.
@@ -144,7 +159,7 @@ sequenceDiagram
    Il contient l'identifiant de trace, qui servira au retour 👍 / 👎 (`POST /api/feedback`, enregistré comme score
    Langfuse).
 
-## 4. Le graphe LangGraph (`server/graph.py`)
+## 4. Le graphe LangGraph (`server/agents/graph.py`)
 
 ### L'état
 
@@ -189,7 +204,7 @@ flowchart TD
   `search_site` est partagé par l'agent Info et l'agent Démarches, qui peut vérifier sur le site comment une
   demande est traitée.
 - **Chaque agent est un sous-graphe `create_agent`** (LangChain v1) : la boucle « modèle, outils, modèle » est fournie
-  par la bibliothèque, et les garde-fous s'y insèrent en middlewares (`server/harness.py`). La première version de la
+  par la bibliothèque, et les garde-fous s'y insèrent en middlewares (`server/agents/harness.py`). La première version de la
   démo écrivait cette boucle à la main ; le graphe extérieur (routeur, modes, hors-sujet) reste explicite.
 - **Le mode éditorial court-circuite le routeur** : l'arête conditionnelle depuis `START` lit `state["mode"]`.
 - **La mémoire** est un `MemorySaver`. L'identifiant de fil vaut `f"{mode}-{thread_id}"` : une conversation
@@ -224,7 +239,7 @@ Pourquoi `bind(response_format=...)` plutôt que `with_structured_output` ? Pour
 le message brut reste disponible pour la validation tolérante, et un échec ne lève pas d'exception au milieu du
 graphe. Il devient un repli visible.
 
-### Les agents (`server/harness.py`)
+### Les agents (`server/agents/harness.py`)
 
 `info_agent`, `demarches_agent` et `editorial_agent` appellent `create_agent` avec un prompt, des outils et une liste
 ordonnée de middlewares. Un middleware enveloppe l'appel au modèle (`wrap_model_call`) ou à un outil
@@ -283,7 +298,10 @@ d'éléments : une chaîne (la route), un `GuardrailNotice` (garde-fou déclench
 routeur), ou un message LangChain. Chaque interface les affiche à sa façon : `chat_stream.step_events` en SSE,
 `cli.trace` dans le terminal.
 
-## 5. Les outils (`server/tools.py`)
+## 5. Les outils (`server/tools/`)
+
+`catalog.py` donne la liste des outils de chaque agent. Les outils sont rangés par thème : `search.py`, `practical.py`
+(agenda, horaires), `crm.py` et `editorial.py`.
 
 | Agent | Outils |
 |---|---|
@@ -341,7 +359,7 @@ samedi ») est transmise telle quelle au modèle, sans comparaison de dates.
 
 ### Le cache des contenus
 
-`_nodes()` est un `lru_cache` sur la liste des contenus Drupal. `refresh()` vide ce cache et reconstruit l'index ;
+`all_nodes()` (`server/knowledge/nodes.py`) est un `lru_cache` sur la liste des contenus Drupal. `refresh()` vide ce cache et reconstruit l'index ;
 c'est ce qu'appelle `POST /api/reindex` après une modification dans le back-office. Les raisons de ce choix sont dans
 [Pourquoi un cache devant Drupal ?](#pourquoi-un-cache-devant-drupal-).
 
@@ -359,7 +377,7 @@ d'abandonner ou d'inventer, il suit la piste proposée.
 
 Chaque échange qui traverse une frontière a un modèle Pydantic, défini une seule fois.
 
-### Arguments des outils (`server/tool_schemas.py`)
+### Arguments des outils (`server/tools/schemas.py`)
 
 ```python
 class CreateRequestArgs(BaseModel):
@@ -371,8 +389,8 @@ class CreateRequestArgs(BaseModel):
 ```
 
 Le fichier ne contient que des classes : chacune se lit comme le contrat entre le LLM et un outil. Les formats et la
-normalisation sont rangés dans des types nommés (`DateArg`, `EmailArg`, `CategoryArg`...) dans `server/tool_types.py`,
-et le message d'erreur renvoyé au modèle est construit dans `server/tool_errors.py`.
+normalisation sont rangés dans des types nommés (`DateArg`, `EmailArg`, `CategoryArg`...) dans `server/tools/types.py`,
+et le message d'erreur renvoyé au modèle est construit dans `server/tools/errors.py`.
 
 Trois effets :
 
@@ -398,7 +416,7 @@ Trois effets :
 `get_agenda` garde une conversion de date avec `try/except` en plus du schéma : l'expression régulière accepte
 `2026-13-45`, que seul `strptime` refuse.
 
-### Formats d'échange (`server/schemas.py`)
+### Formats d'échange (`server/core/schemas.py`)
 
 - **`RouteDecision`** : `route: Literal["info", "demarche", "hors_sujet"]`, avec `extra="forbid"`
   (`additionalProperties: false`, exigé par les schémas stricts de l'API OpenAI).
@@ -408,24 +426,24 @@ Trois effets :
   `AnswerEvent`, `ErrorEvent`, réunis dans `SSE_EVENTS`. `chat_stream.sse()` refuse d'envoyer un événement dont
   le modèle ne correspond pas à son nom.
 
-### Requêtes et réponses de l'API (`server/api_schemas.py`)
+### Requêtes et réponses de l'API (`server/api/models.py`)
 
-`ChatRequest`, `FeedbackRequest`, `Page`, `DetailOut`, `EventPage`... : ce que l'API accepte et renvoie. `server/api.py` ne
+`ChatRequest`, `FeedbackRequest`, `Page`, `DetailOut`, `EventPage`... : ce que l'API accepte et renvoie. `server/api/app.py` ne
 contient que les routes, la sécurité et les limites de débit.
 
 Trois fichiers de schémas, donc, un par frontière :
 
 | Fichier | Contrat entre |
 |---|---|
-| `server/api_schemas.py` | l'API et ses clients (site React, module Drupal) |
-| `server/tool_schemas.py` | le modèle et les outils |
-| `server/schemas.py` | le routeur, le CRM et les événements du chat |
+| `server/api/models.py` | l'API et ses clients (site React, module Drupal) |
+| `server/tools/schemas.py` | le modèle et les outils |
+| `server/core/schemas.py` | le routeur, le CRM et les événements du chat |
 
 ### Du modèle Pydantic au type TypeScript
 
 ```mermaid
 flowchart LR
-    P[Modèles Pydantic<br/>api_schemas.py, schemas.py] --> O[app.openapi<br/>+ événements SSE]
+    P[Modèles Pydantic<br/>api/models.py, core/schemas.py] --> O[app.openapi<br/>+ événements SSE]
     O --> J[frontend/openapi.json]
     O --> T[scripts/openapi_ts.py]
     T --> S[frontend/src/api/schema.gen.ts]
@@ -450,9 +468,9 @@ Le code sépare trois questions :
 
 | Fichier | Question |
 |---|---|
-| `server/guardrails.py` (et `server/tools.py` pour les liens et les téléphones) | **Quoi** vérifier et comment corriger : des fonctions sans dépendance au graphe |
-| `server/harness.py` | **Quand** : les middlewares et leur ordre, agent par agent |
-| `server/tracing.py` (`record_guardrail`) | **Trace** : ce que le modèle avait produit, ce que le harness en a fait |
+| `server/agents/guardrails.py` ; dans `server/tools/`, `site_checks.py` (liens et téléphones), `related_news.py` et `practical.py` (actualités plus récentes, fermetures) | **Quoi** vérifier et comment corriger : des fonctions sans dépendance au graphe |
+| `server/agents/harness.py` | **Quand** : les middlewares et leur ordre, agent par agent |
+| `server/core/tracing.py` (`record_guardrail`) | **Trace** : ce que le modèle avait produit, ce que le harness en a fait |
 
 | Garde-fou | Agent | Erreur du modèle | Réaction du harness |
 |---|---|---|---|
@@ -486,7 +504,7 @@ en réel avec Qwen2.5 14B, menaient à la réponse périmée :
 2. **Le classement vectoriel** : même sans filtre, la question complète classe la page (longue, détaillée) devant
    l'actualité (courte), au-delà des 6 premiers résultats. Un seuil sur l'écart de score serait fragile (« Plan
    grand froid » est aussi proche d'une question sur la carte d'identité). Le lien vient donc de la taxonomie
-   Drupal : `tools.newer_news` ajoute, après une page trouvée, les actualités plus récentes qui partagent au moins
+   Drupal : `related_news.newer_news` ajoute, après une page trouvée, les actualités plus récentes qui partagent au moins
    deux étiquettes avec elle (au plus deux actualités). Une seule étiquette commune (« tarifs ») ne suffit pas.
    `search_site` renvoie la liste dans l'artefact de son résultat (`response_format="content_and_artifact"`), ce
    qui rend l'ajout visible dans la trace.
@@ -535,9 +553,9 @@ Le routeur renvoie `route_secours=True`. `run_turn_traced` l'ajoute aux garde-fo
 - Ils produisent des messages : le modèle voit ce que le harness a fait et le prend en compte au tour suivant.
 - Ils sont déterministes et testés avec un LLM simulé (`tests/test_guardrail*.py`, `tests/test_harness_middleware.py`,
   `tests/test_offline.py`).
-- Ils sont indépendants : on en ajoute, retire ou déplace un en changeant une liste dans `server/harness.py`.
+- Ils sont indépendants : on en ajoute, retire ou déplace un en changeant une liste dans `server/agents/harness.py`.
 
-## 8. La recherche : index vectoriel (`server/index.py`)
+## 8. La recherche : index vectoriel (`server/knowledge/index.py`)
 
 ### Découpage
 
@@ -618,7 +636,7 @@ vraie colonne `date`). Les filtres de `search_site` deviennent une clause `WHERE
 `vector_store.where_clause` : jamais de valeur dans le texte SQL. Le filtre par service garde les contenus sans
 service (actualités, FAQ), souvent les plus récents et les plus pertinents.
 
-### Le stockage : PostgreSQL et pgvector (`server/vector_store.py`)
+### Le stockage : PostgreSQL et pgvector (`server/knowledge/vector_store.py`)
 
 Une table `extraits`, une ligne par extrait, avec une colonne `embedding` de type `vector(1024)`. La recherche est
 une requête SQL ordinaire :
@@ -716,7 +734,7 @@ ne contient ni « tarif » ni « cantine » : la recherche porte sur le sens, pa
 tarifs 2026 n'arrive que deuxième (0,632), car un embedding mesure la ressemblance, pas la fraîcheur. Le garde-fou
 `actualite_plus_recente` compense : voir « Le cas des tarifs de la cantine » dans la partie 7.
 
-## 9. La lecture de Drupal (`server/drupal_client.py` et `server/content.py`)
+## 9. La lecture de Drupal (`server/knowledge/drupal_client.py` et `server/knowledge/content.py`)
 
 ### Le client JSON:API
 
@@ -743,7 +761,7 @@ peuvent pas voir un brouillon.
 
 ### Le service de contenus
 
-`server/content.py` contient les règles d'affichage du site : rubrique d'un contenu à partir de ses étiquettes,
+`server/knowledge/content.py` contient les règles d'affichage du site : rubrique d'un contenu à partir de ses étiquettes,
 alertes (actualités récentes étiquetées travaux, coupure, fermeture), démarches, agenda à venir, dernier numéro du
 magazine. Les fonctions sont pures (contenus et date en paramètres) et testées. Elles sont partagées par l'API
 et par l'outil `get_agenda` : le site et l'agent ont la même définition de « à venir ».
@@ -762,7 +780,7 @@ pas une nécessité de performance.
 
 Il y a deux caches, avec deux rôles :
 
-| | Site React (`NodeStore`, `server/content.py`) | Agents (`_nodes()`, `server/tools.py`) |
+| | Site React (`NodeStore`, `server/knowledge/content.py`) | Agents (`all_nodes()`, `server/knowledge/nodes.py`) |
 |---|---|---|
 | Durée | 60 secondes | Jusqu'à `./run.sh reindex` |
 | But principal | Éviter les relectures, tenir si Drupal tombe | Rester cohérent avec l'index vectoriel |
@@ -785,7 +803,7 @@ son index. Sur un site de plusieurs milliers de pages, tout charger en mémoire 
 ces requêtes ciblées, et Drupal préviendrait l'API à chaque publication (webhook) pour ne réindexer que le contenu
 modifié.
 
-## 10. L'API et le flux SSE (`server/api.py` et `server/chat_stream.py`)
+## 10. L'API et le flux SSE (`server/api/app.py` et `server/api/chat_stream.py`)
 
 ### Les routes
 
@@ -819,7 +837,7 @@ Décisions de conception :
 - **Les erreurs** donnent un message générique à l'usager. Le détail (serveur de modèles arrêté, modèle absent)
   reste dans les journaux du serveur.
 
-## 11. La traçabilité avec Langfuse (`server/tracing.py`)
+## 11. La traçabilité avec Langfuse (`server/core/tracing.py`)
 
 Un tour égale une trace :
 
@@ -906,7 +924,7 @@ les contenus. Utilisation et configuration : [README du module](../docker/drupal
 Le navigateur ne parle qu'à Drupal, qui vérifie la permission et le jeton CSRF avant de relayer. L'audit ne transmet
 que l'identifiant du contenu : c'est Drupal qui écrit la question, après avoir vérifié l'accès.
 
-Au démarrage, l'API attend que Drupal réponde (`python -m server.index --wait 900`), construit l'index, puis lance
+Au démarrage, l'API attend que Drupal réponde (`python -m server.knowledge.index --wait 900`), construit l'index, puis lance
 uvicorn.
 
 ## 14. La stratégie de test
@@ -929,6 +947,7 @@ sans réseau.
 | `test_tracing.py` | Langfuse désactivé, en panne, attributs de trace, observations des garde-fous, score |
 | `test_openapi_export.py` | Fichiers générés à jour, générateur TypeScript |
 | `test_evaluation.py` | Calcul des scores de l'évaluation, cohérence du jeu de questions avec le site |
+| `test_architecture.py` | Règle des couches : `api`, `agents`, `tools`, `knowledge`, `core` |
 | `test_init_env.py` | Création de `.env` et de ses secrets locaux |
 
 Le LLM est simulé par de petites classes qui implémentent `bind`, `bind_tools` et `invoke` : `ScriptedLLM` (une
@@ -1101,7 +1120,7 @@ une invalidation à la publication.
 À cette échelle, une base dédiée n'apporte rien. pgvector donne la recherche vectorielle dans une base que les
 équipes savent déjà sauvegarder, surveiller et sécuriser, avec les filtres en SQL et le plein texte pour
 l'hybride. Sur le poste de démo, elle coûte une trentaine de Mo, quand le LLM et les embeddings occupent une dizaine de Go. Tout passe par
-`index.search()` : changer de moteur ne toucherait que `server/vector_store.py`.
+`index.search()` : changer de moteur ne toucherait que `server/knowledge/vector_store.py`.
 
 **Comment savez-vous que ça marche ?**
 Près de 300 tests hors ligne pour le code et le harness. Pour la qualité des réponses : un jeu de 21 conversations joué

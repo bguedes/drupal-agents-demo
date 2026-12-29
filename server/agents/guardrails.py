@@ -1,12 +1,12 @@
 """Garde-fous déterministes : les règles métier, sans LangGraph ni middleware.
 
-Ce module dit quoi vérifier et comment corriger ; server/harness.py dit quand (les middlewares des agents) et
-server/tracing.py l'enregistre dans Langfuse. Une règle reçoit un message du modèle et renvoie le message corrigé, dont
+Ce module dit quoi vérifier et comment corriger ; server/agents/harness.py dit quand (les middlewares des agents) et
+server/core/tracing.py l'enregistre dans Langfuse. Une règle reçoit un message du modèle et renvoie le message corrigé, dont
 response_metadata garde le détail de la correction : guardrails_of et details_of le relisent pour les événements SSE,
 la ligne de commande et Langfuse.
 
 Il ne dépend ni du graphe, ni des outils, ni de la traçabilité : chaque règle se teste seule.
-Les liens et les téléphones sont vérifiés sur les contenus du site, dans server/tools.py.
+Les liens et les téléphones sont vérifiés sur les contenus du site, dans server/tools/site_checks.py.
 """
 from __future__ import annotations
 
@@ -18,32 +18,17 @@ from datetime import date
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
-from . import config
-from .config import TODAY_FR
-from .fr_dates import cited_dates, iso_dates, long_date, without_dates
-from .schemas import slug
-from .tool_types import CONTENT_TYPE_ALIASES
+from ..core import config
+from ..core.config import TODAY_FR
+from ..core.fr_dates import cited_dates, iso_dates, long_date, without_dates
+from ..core.guardrail_names import (GUARDRAIL_BLOCK, GUARDRAIL_DATE, GUARDRAIL_EMAIL, GUARDRAIL_FALLBACK,
+                                    GUARDRAIL_FILTER, GUARDRAIL_LINKS, GUARDRAIL_LINK_REPAIRED, GUARDRAIL_NEWER,
+                                    GUARDRAIL_PHONE, GUARDRAIL_REPAIRED, GUARDRAIL_ROUTE, GUARDRAIL_UNSOURCED,
+                                    NEWER_NEWS)
+from ..core.schemas import slug
+from ..tools.types import CONTENT_TYPE_ALIASES
 
 # ---------------------------------------------------------------- noms et détails affichés
-
-# Noms des garde-fous dans la trace (SSE, ligne de commande, Langfuse)
-GUARDRAIL_FALLBACK = "recherche_de_repli"
-GUARDRAIL_LINKS = "liens_retires"
-GUARDRAIL_ROUTE = "routage_de_secours"
-GUARDRAIL_EMAIL = "email_non_fourni"
-GUARDRAIL_FILTER = "filtre_non_demande"
-GUARDRAIL_NEWER = "actualite_plus_recente"
-GUARDRAIL_REPAIRED = "appel_outil_repare"
-GUARDRAIL_UNSOURCED = "donnee_non_sourcee"
-GUARDRAIL_PHONE = "telephone_corrige"
-GUARDRAIL_DATE = "date_corrigee"
-GUARDRAIL_BLOCK = "bloc_outil_retire"
-GUARDRAIL_LINK_REPAIRED = "lien_repare"
-
-# Garde-fous qui complètent une recherche sans corriger le modèle : pas de niveau WARNING dans Langfuse
-INFO_GUARDRAILS = frozenset({GUARDRAIL_NEWER})
-
-NEWER_NEWS = "actualites_plus_recentes"  # clé de l'artefact de search_site et de get_opening_hours
 
 # Clé de response_metadata posée par chaque garde-fou d'un agent, dans l'ordre d'affichage
 METADATA_KEYS = {

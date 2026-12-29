@@ -10,15 +10,17 @@ from datetime import date
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from server import chat_stream, config, tools
-from server import graph as G
-from server import guardrails as R
+from server.agents import graph as G, guardrails as R
+from server.api import chat_stream
+from server.core import config
+from server.knowledge import nodes
+from server.tools import site_checks
 
 
 # ---------- telephone_corrige ----------
 
 def test_site_phone_numbers_are_known():
-    assert tools.known_phones()["0130000000"] == "01 30 00 00 00"
+    assert site_checks.known_phones()["0130000000"] == "01 30 00 00 00"
 
 
 @pytest.mark.parametrize("text, expected, changed", [
@@ -27,24 +29,24 @@ def test_site_phone_numbers_are_known():
     # tronqué, et 8 numéros du site commencent ainsi : l'accueil de la mairie, qui oriente vers tous les services
     ("Contactez la mairie au 01 30 00 00.", "Contactez la mairie au 01 30 00 00 00.", True),
     ("Pour la collecte : 01 30 00 00.", "Pour la collecte : 01 30 00 00 00 (accueil de la mairie).", True),
-    ("Appelez le 01 99 88 77 66.", f"Appelez le {tools.PHONE_REMOVED}.", True),
+    ("Appelez le 01 99 88 77 66.", f"Appelez le {site_checks.PHONE_REMOVED}.", True),
     ("Tranche C : 3,80 euros, quotient de 1 500 euros, le 2026-01-05.", None, False),
 ])
 def test_sanitize_phones(text, expected, changed):
-    out, changes = tools.sanitize_phones(text)
+    out, changes = site_checks.sanitize_phones(text)
     assert out == (expected or text) and bool(changes) is changed
 
 
 def test_truncated_phone_matching_one_number_is_completed(monkeypatch):
-    monkeypatch.setattr(tools, "known_phones", lambda: {"0130000000": "01 30 00 00 00",
+    monkeypatch.setattr(site_checks, "known_phones", lambda: {"0130000000": "01 30 00 00 00",
                                                          "0145000000": "01 45 00 00 00"})
-    out, changes = tools.sanitize_phones("Mairie : 01 30 00 00.")
+    out, changes = site_checks.sanitize_phones("Mairie : 01 30 00 00.")
     assert out == "Mairie : 01 30 00 00 00." and changes == ["01 30 00 00 -> 01 30 00 00 00"]
 
 
 def test_ambiguous_phone_without_the_switchboard_is_removed(monkeypatch):
-    monkeypatch.setattr(tools, "known_phones", lambda: {"0145000010": "01 45 00 00 10", "0145000020": "01 45 00 00 20"})
-    assert tools.sanitize_phones("Tél. 01 45 00 00.")[0] == f"Tél. {tools.PHONE_REMOVED}."
+    monkeypatch.setattr(site_checks, "known_phones", lambda: {"0145000010": "01 45 00 00 10", "0145000020": "01 45 00 00 20"})
+    assert site_checks.sanitize_phones("Tél. 01 45 00 00.")[0] == f"Tél. {site_checks.PHONE_REMOVED}."
 
 
 # ---------- date_corrigee ----------
@@ -99,13 +101,13 @@ def test_answer_without_tool_block_is_untouched():
 # ---------- liens_retires : URL entre parenthèses simples ----------
 
 def test_broken_url_in_plain_parentheses_is_removed():
-    out, removed = tools.sanitize_links("Navette seniors (http://localhost:8/seniors/navette) : 9 mois")
+    out, removed = site_checks.sanitize_links("Navette seniors (http://localhost:8/seniors/navette) : 9 mois")
     assert removed == ["http://localhost:8/seniors/navette"] and out == "Navette seniors : 9 mois"
 
 
 def test_markdown_link_target_is_still_checked_once():
-    url = sorted(tools.known_urls())[0]
-    out, removed = tools.sanitize_links(f"[Page]({url}) et [Inventée](http://localhost:8081/inventee)")
+    url = sorted(site_checks.known_urls())[0]
+    out, removed = site_checks.sanitize_links(f"[Page]({url}) et [Inventée](http://localhost:8081/inventee)")
     assert out == f"[Page]({url}) et Inventée" and removed == ["http://localhost:8081/inventee"]
 
 
@@ -134,7 +136,7 @@ def test_citizen_answer_phone_and_link_are_checked(monkeypatch):
     seen = []
     result = G.run_turn_traced(G.build_graph(), "Quel est le nom du maire ?", "citoyen", "tel",
                                on_event=lambda n, i: seen.append(i))
-    assert "01 30 00 00 00" in result.answer and tools.PHONE_REMOVED not in result.answer
+    assert "01 30 00 00 00" in result.answer and site_checks.PHONE_REMOVED not in result.answer
     assert "localhost:8/" not in result.answer
     names = [e.name for m in seen for n, e in chat_stream.step_events("agent_info", m) if n == "guardrail"]
     assert "telephone_corrige" in names and "liens_retires" in names
@@ -175,19 +177,19 @@ def test_month_date_is_corrected_before_the_tool_runs(monkeypatch):
 # ---------- lien_repare ----------
 
 def _real(path):
-    return next(u for u in tools.known_urls() if u.endswith(path))
+    return next(u for u in site_checks.known_urls() if u.endswith(path))
 
 
 def test_damaged_host_is_repaired_from_the_path():
     """Constaté avec Gemma 4 : « localhost:8081 » recopié en « localhost:801 » dans une longue liste."""
     real = _real("/faq/delai-passeport")
-    out, repaired = tools.repair_links("Passeport (FAQ, http://localhost:801/faq/delai-passeport) : 35 mois")
+    out, repaired = site_checks.repair_links("Passeport (FAQ, http://localhost:801/faq/delai-passeport) : 35 mois")
     assert out == f"Passeport (FAQ, {real}) : 35 mois" and repaired == [f"http://localhost:801/faq/delai-passeport -> {real}"]
 
 
 def test_markdown_target_and_trailing_slash_are_repaired():
     real = _real("/sport/piscine")
-    out, repaired = tools.repair_links("[Piscine](http://exemple.test/sport/piscine/).")
+    out, repaired = site_checks.repair_links("[Piscine](http://exemple.test/sport/piscine/).")
     assert out == f"[Piscine]({real})." and len(repaired) == 1
 
 
@@ -196,26 +198,26 @@ def test_markdown_target_and_trailing_slash_are_repaired():
     "Voir http://localhost:801/ pour le site.",       # pas de chemin : rien à deviner
 ])
 def test_unknown_path_is_not_repaired(text):
-    assert tools.repair_links(text) == (text, [])
+    assert site_checks.repair_links(text) == (text, [])
 
 
 def test_valid_links_are_untouched():
     real = _real("/demarches/pacs")
-    assert tools.repair_links(f"[PACS]({real}) et {real}.") == (f"[PACS]({real}) et {real}.", [])
+    assert site_checks.repair_links(f"[PACS]({real}) et {real}.") == (f"[PACS]({real}) et {real}.", [])
 
 
 @pytest.mark.parametrize("mark", ["`", "**"])
 def test_links_between_markdown_marks(mark):
     """Constaté avec Gemma 4 : une URL réelle entre accents graves était retirée (« ` (Actualité) »)."""
-    real = next(n.url for n in tools._nodes() if n.url.endswith("/faq/delai-passeport"))
+    real = next(n.url for n in nodes.all_nodes() if n.url.endswith("/faq/delai-passeport"))
     text = f"* {mark}{real}{mark} (FAQ)"
-    assert tools.repair_links(text) == (text, [])
-    assert tools.sanitize_links(text) == (text, [])
+    assert site_checks.repair_links(text) == (text, [])
+    assert site_checks.sanitize_links(text) == (text, [])
     broken = f"* {mark}http://localhost:801/faq/delai-passeport{mark} (FAQ)"
-    assert tools.repair_links(broken)[0] == text
+    assert site_checks.repair_links(broken)[0] == text
     # Une URL inventée est toujours retirée, avec les marques qu'elle laisse vides
     invented = "http://localhost:8081/inventee"
-    assert tools.sanitize_links(f"Page {mark}{invented}{mark} (FAQ)") == ("Page  (FAQ)", [invented])
+    assert site_checks.sanitize_links(f"Page {mark}{invented}{mark} (FAQ)") == ("Page  (FAQ)", [invented])
 
 
 class DamagedHostLLM:

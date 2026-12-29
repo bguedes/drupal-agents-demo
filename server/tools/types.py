@@ -1,7 +1,7 @@
 """Types réutilisables des arguments d'outils : format attendu et normalisation.
 
 Chaque type accepte les variantes courantes (« Actualités », « État civil », espaces en trop) avant la vérification
-stricte. Les schémas de server/tool_schemas.py n'ont plus qu'à les nommer.
+stricte. Les schémas de server/tools/schemas.py n'ont plus qu'à les nommer.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
 
-from .schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN, CrmCategory, slug
+from ..core.schemas import EMAIL_PATTERN, REQUEST_NUMBER_PATTERN, CrmCategory, slug
 
 DATE_OR_EMPTY = r"^(\d{4}-\d{2}-\d{2})?$"
 ContentType = Literal["all", "page", "article", "faq", "evenement", "publication"]

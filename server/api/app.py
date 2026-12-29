@@ -1,9 +1,9 @@
 """API FastAPI du site de Valmont-sur-Seine : contenus Drupal pour le front React, et assistant en SSE.
 
-    uvicorn server.api:app --port 8000          (documentation interactive : http://localhost:8000/docs)
+    uvicorn server.api.app:app --port 8000          (documentation interactive : http://localhost:8000/docs)
 
 Le front ne parle qu'à cette API, jamais directement à Drupal : les règles d'affichage (rubriques,
-alertes, démarches) sont dans server/content.py et resservent aux agents.
+alertes, démarches) sont dans server/knowledge/content.py et resservent aux agents.
 
 Routes publiques : contenus, POST /api/chat (mode citoyen, réponse en SSE), POST /api/feedback, GET /api/health.
 Routes internes, protégées par le jeton API_ADMIN_TOKEN (en-tête « Authorization: Bearer ... ») et désactivées
@@ -27,11 +27,14 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import StreamingResponse
 from pydantic.json_schema import models_json_schema
 
-from . import chat_stream, config, content, tools, tracing
-from . import graph as G
-from .api_schemas import (ChatRequest, DetailOut, EventOut, EventPage, FeedbackRequest, FeedbackResponse, Page,
-                          PublicationOut, ReindexResponse, TeaserOut)
-from .schemas import SSE_EVENTS, Demande
+from ..agents import graph as G
+from ..core import config, tracing
+from ..core.schemas import SSE_EVENTS, Demande
+from ..knowledge import content, nodes
+from ..tools import crm
+from . import chat_stream
+from .models import (ChatRequest, DetailOut, EventOut, EventPage, FeedbackRequest, FeedbackResponse, Page,
+                     PublicationOut, ReindexResponse, TeaserOut)
 
 log = logging.getLogger("valmont.api")
 
@@ -182,7 +185,7 @@ SSE_DOC = {200: {"description": "Étapes du tour, puis la réponse : un événem
 
 @app.post("/api/chat", response_class=StreamingResponse, responses=SSE_DOC)
 def chat(req: ChatRequest, request: Request) -> StreamingResponse:
-    """Un tour de conversation, diffusé en SSE (voir server/chat_stream.py pour la liste des événements)."""
+    """Un tour de conversation, diffusé en SSE (voir server/api/chat_stream.py pour la liste des événements)."""
     internal = is_internal(request)
     if req.mode == "editorial" and not internal:
         raise HTTPException(403, "Le copilote éditorial est réservé à l'interface interne.")
@@ -237,7 +240,7 @@ app.openapi = openapi_schema
 def reindex() -> ReindexResponse:
     """Relit Drupal et reconstruit l'index des agents, après une modification dans le back-office."""
     try:
-        chunks = tools.refresh()
+        chunks = nodes.refresh()
     except Exception:
         log.exception("Réindexation impossible")
         raise HTTPException(503, DRUPAL_DOWN)
@@ -248,4 +251,4 @@ def reindex() -> ReindexResponse:
 @app.get("/api/requests", response_model=list[Demande], dependencies=[Depends(require_internal)])
 def list_requests(limit: int = Query(20, ge=1, le=MAX_REQUESTS_LISTED)) -> list[Demande]:
     """Demandes du CRM simulé, des plus récentes aux plus anciennes."""
-    return sorted(tools.load_crm(), key=lambda d: d.cree_le, reverse=True)[:limit]
+    return sorted(crm.load_crm(), key=lambda d: d.cree_le, reverse=True)[:limit]

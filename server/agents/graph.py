@@ -6,8 +6,8 @@
     mode « editorial » : agent Copilote éditorial <-> outils d'audit
 
 Chaque agent est une boucle « LLM avec outils -> exécution des outils -> LLM » jusqu'à la réponse finale,
-construite par create_agent (LangChain v1) ; ses garde-fous sont des middlewares (server/harness.py),
-dont les règles sont dans server/guardrails.py.
+construite par create_agent (LangChain v1) ; ses garde-fous sont des middlewares (server/agents/harness.py),
+dont les règles sont dans server/agents/guardrails.py.
 """
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import ValidationError
 
-from . import tracing
-from .config import TODAY_FR
+from ..core import tracing
+from ..core.config import TODAY_FR
+from ..core.schemas import RouteDecision
 from .guardrails import GUARDRAIL_ROUTE, ROUTE_FALLBACK_NOTICE, guardrails_of, recent_messages
 from .harness import demarches_agent, editorial_agent, info_agent
-from .schemas import RouteDecision
 
 log = logging.getLogger("valmont.graph")
 
@@ -102,7 +102,7 @@ OFF_TOPIC = ("Je suis l'assistant du site de la Ville de Valmont-sur-Seine : je 
 
 
 def llm():
-    from .llm import chat_model
+    from ..core.llm import chat_model
     return chat_model()
 
 
@@ -155,7 +155,7 @@ def off_topic(state: State) -> dict:
     return {"messages": [AIMessage(OFF_TOPIC)]}
 
 
-# Agents construits avec create_agent (server/harness.py) : chaque nœud est un sous-graphe « model <-> tools »
+# Agents construits avec create_agent (server/agents/harness.py) : chaque nœud est un sous-graphe « model <-> tools »
 AGENTS = {"agent_info", "agent_demarches", "agent_editorial"}
 
 
