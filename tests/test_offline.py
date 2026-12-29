@@ -23,11 +23,10 @@ config.CRM_FILE = Path(tempfile.mkdtemp()) / "demandes.json"
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server.agents import graph as G
-from server.agents import guardrails as R
+from server.agents import graph as G, guardrails as R
 from server.knowledge import index
 from server.knowledge.drupal_client import load_nodes
-from server.tools import catalog as tools
+from server.tools import crm, editorial, practical, search, site_checks
 
 
 def test_load_and_index():
@@ -39,35 +38,35 @@ def test_load_and_index():
 
 
 def test_tools():
-    assert "9h-12h" in tools.get_opening_hours.invoke({"service": "mairie"})
-    stale = tools.list_stale_content.invoke({"months": 12})
+    assert "9h-12h" in practical.get_opening_hours.invoke({"service": "mairie"})
+    stale = editorial.list_stale_content.invoke({"months": 12})
     assert "Inscriptions scolaires" in stale.split("2. Contenus sans meta description")[1]
-    audit = tools.audit_page.invoke({"page": "Inscriptions scolaires"})
+    audit = editorial.audit_page.invoke({"page": "Inscriptions scolaires"})
     assert "2023" in audit
-    comp = tools.compare_sources.invoke({"topic": "tarifs de la cantine"})
+    comp = editorial.compare_sources.invoke({"topic": "tarifs de la cantine"})
     assert "2026" in comp and "2024" in comp
-    stale = tools.list_stale_content.invoke({"months": 12})
+    stale = editorial.list_stale_content.invoke({"months": 12})
     assert "Conclure un PACS" in stale and "Jardins familiaux" in stale
     with pytest.raises(ValidationError):  # refusé par le schéma avant l'exécution (voir test_schemas.py)
-        tools.create_request.invoke({"category": "voirie", "description": "x", "citizen_name": "A",
+        crm.create_request.invoke({"category": "voirie", "description": "x", "citizen_name": "A",
                                      "citizen_email": "pas-un-mail"})
-    ok = tools.create_request.invoke({"category": "voirie", "description": "Lampadaire en panne 12 rue Pasteur",
+    ok = crm.create_request.invoke({"category": "voirie", "description": "Lampadaire en panne 12 rue Pasteur",
                                       "citizen_name": "Jean Test", "citizen_email": "jean@example.com"})
     num = ok.split("numéro ")[1].split(",")[0]
     assert num == "VLM-2026-0007"  # numérotation à la suite de l'historique fictif
-    assert "Nouvelle" in tools.get_request_status.invoke({"request_number": num})
-    assert "En cours" in tools.get_request_status.invoke({"request_number": "VLM-2026-0003"})
+    assert "Nouvelle" in crm.get_request_status.invoke({"request_number": num})
+    assert "En cours" in crm.get_request_status.invoke({"request_number": "VLM-2026-0003"})
 
 
 def test_create_request_numbers_are_unique_under_concurrency():
     """Deux tours de l'API en parallèle : numéros distincts, aucune demande perdue."""
     from concurrent.futures import ThreadPoolExecutor
     args = {"category": "voirie", "description": "Lampadaire", "citizen_name": "A B", "citizen_email": "a@example.com"}
-    before = len(tools.load_crm())
+    before = len(crm.load_crm())
     with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(lambda _: tools.create_request.invoke(args), range(8)))
+        results = list(pool.map(lambda _: crm.create_request.invoke(args), range(8)))
     numbers = [r.split("numéro ")[1].split(",")[0] for r in results]
-    assert len(set(numbers)) == 8 and len(tools.load_crm()) == before + 8
+    assert len(set(numbers)) == 8 and len(crm.load_crm()) == before + 8
 
 
 def test_search_filters():
@@ -80,21 +79,21 @@ def test_search_filters():
     combined = index.search("tarifs", k=5, bundle="article", updated_after="2025-12-01")
     assert combined and all(h["bundle"] == "article" for h in combined)
     # filtre trop strict : l'outil élargit et le signale
-    out = tools.search_site.invoke({"query": "piscine", "content_type": "page", "service": "service inexistant"})
+    out = search.search_site.invoke({"query": "piscine", "content_type": "page", "service": "service inexistant"})
     assert "sans filtre" in out
 
 
 def test_query_content():
-    out = tools.query_content.invoke({"service": "Éducation", "fields": "titre,mise_a_jour"})
+    out = search.query_content.invoke({"service": "Éducation", "fields": "titre,mise_a_jour"})
     assert "2 contenu(s)" in out and "Inscriptions scolaires" in out
-    out = tools.query_content.invoke({"content_type": "article", "updated_after": "2026-10-01"})
+    out = search.query_content.invoke({"content_type": "article", "updated_after": "2026-10-01"})
     assert "Fermeture de la piscine" in out and "Encombrants" not in out
-    out = tools.query_content.invoke({"tag": "tarifs", "fields": "titre,type"})
+    out = search.query_content.invoke({"tag": "tarifs", "fields": "titre,type"})
     assert "Actualité" in out and "Page démarche" in out
-    out = tools.query_content.invoke({"content_type": "page", "fields": "titre,meta_description"})
+    out = search.query_content.invoke({"content_type": "page", "fields": "titre,meta_description"})
     assert "Conclure un PACS | meta_description : " in out  # champ vide rendu sans erreur
-    assert "Aucun contenu" in tools.query_content.invoke({"service": "spatial"})
-    assert "9h-12h" in tools.get_opening_hours.invoke({"service": "mairie"})  # l'outil dédié reste
+    assert "Aucun contenu" in search.query_content.invoke({"service": "spatial"})
+    assert "9h-12h" in practical.get_opening_hours.invoke({"service": "mairie"})  # l'outil dédié reste
 
 
 def test_resolve_tags_from_real_drupal():
@@ -120,19 +119,19 @@ def test_resolve_tags_from_real_drupal():
 
 def test_agenda_tool_and_event_chunks():
     # TODAY=2026-12-15 : le Téléthon (5-6 décembre) est passé, le concert du 20 décembre est à venir
-    agenda = tools.get_agenda.invoke({})
+    agenda = practical.get_agenda.invoke({})
     assert "Téléthon" not in agenda and "Concert de Noël" in agenda
     assert "le dimanche 20 décembre 2026, Église Saint-Martin" in agenda and "/agenda/" in agenda
-    expo = tools.get_agenda.invoke({"category": "exposition"})
+    expo = practical.get_agenda.invoke({"category": "exposition"})
     assert "du lundi 1er février 2027 au dimanche 28 février 2027" in expo and "Concert" not in expo
-    january = tools.get_agenda.invoke({"start_date": "2027-01-01", "end_date": "2027-01-31"})
+    january = practical.get_agenda.invoke({"start_date": "2027-01-01", "end_date": "2027-01-31"})
     assert "vœux" in january and "Nuit de la lecture" in january and "Exposition" not in january
     with pytest.raises(ValidationError):  # format de date refusé par le schéma de l'outil
-        tools.get_agenda.invoke({"start_date": "28/01/2027"})
-    assert "Aucun" in tools.get_agenda.invoke({"category": "rodéo"})
+        practical.get_agenda.invoke({"start_date": "28/01/2027"})
+    assert "Aucun" in practical.get_agenda.invoke({"category": "rodéo"})
     hits = index.search("quand a lieu la prochaine séance du conseil municipal", k=5, bundle="evenement")
     assert hits and all(h["bundle"] == "evenement" for h in hits)
-    listing = tools.query_content.invoke({"content_type": "magazine", "fields": "titre,type"})
+    listing = search.query_content.invoke({"content_type": "magazine", "fields": "titre,type"})
     assert "Valmont le Mag n°58" in listing and "Publication" in listing
 
 
@@ -174,7 +173,7 @@ def test_sanitize_links():
     real = config.SITE_URL + "/education/restauration-scolaire"
     text = (f"Voir [la page cantine]({real}) ou [le formulaire]({config.SITE_URL}/contact). "
             f"Sources : {real}, {config.SITE_URL}/invente.")
-    out, removed = tools.sanitize_links(text)
+    out, removed = site_checks.sanitize_links(text)
     assert f"[la page cantine]({real})" in out and "le formulaire" in out and "/contact" not in out
     assert real in out and "/invente" not in out and out.endswith(".")
     assert sorted(removed) == sorted([config.SITE_URL + "/contact", config.SITE_URL + "/invente"])

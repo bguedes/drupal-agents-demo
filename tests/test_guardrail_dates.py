@@ -10,8 +10,7 @@ from datetime import date
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from server.agents import graph as G
-from server.agents import guardrails as R
+from server.agents import graph as G, guardrails as R
 from server.api import chat_stream
 from server.core.fr_dates import cited_dates
 

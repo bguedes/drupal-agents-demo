@@ -6,7 +6,9 @@ aussi la carte résident, la piscine, l'accueil de loisirs et le conservatoire ;
 """
 from datetime import date
 
-from server.tools import catalog as tools
+from server.core import config
+from server.knowledge import index
+from server.tools import editorial
 
 
 def _hit(nid, title, text, score, changed, bundle="page"):
@@ -23,31 +25,31 @@ FAQ = [_hit(4, "Allergies et PAI", "Un panier repas est possible à la cantine."
 
 
 def test_topic_words_ignore_generic_words_accents_and_plural():
-    assert tools._topic_words("tarifs de la cantine") == ["cantine"]
-    assert tools._topic_words("Horaires des médiathèques") == ["mediatheque"]
-    assert tools._topic_words("tarif de la carte résident") == ["carte", "resident"]
-    assert tools._topic_words("tarifs") == []
+    assert editorial._topic_words("tarifs de la cantine") == ["cantine"]
+    assert editorial._topic_words("Horaires des médiathèques") == ["mediatheque"]
+    assert editorial._topic_words("tarif de la carte résident") == ["carte", "resident"]
+    assert editorial._topic_words("tarifs") == []
 
 
 def test_on_topic_keeps_keywords_and_synonyms_drops_neighbours():
-    kept = tools._on_topic("tarifs de la cantine", [NEWS, CANTEEN_PAGE, POOL, FAQ])
+    kept = editorial._on_topic("tarifs de la cantine", [NEWS, CANTEEN_PAGE, POOL, FAQ])
     assert [hs[0]["nid"] for hs in kept] == [1, 2, 4]
 
 
 def test_on_topic_requires_every_topic_word():
     identity = [_hit(5, "Carte d'identité et passeport", "Délai : 3 semaines.", 0.56, "2026-04-10")]
     resident = [_hit(6, "Stationnement : la carte résident", "15 euros par mois.", 0.76, "2025-04-11")]
-    kept = tools._on_topic("tarif de la carte résident", [resident, identity])
+    kept = editorial._on_topic("tarif de la carte résident", [resident, identity])
     assert [hs[0]["nid"] for hs in kept] == [6]
 
 
 def test_chronology_lists_contents_from_newest_to_oldest():
-    text = tools._chronology("tarifs de la cantine", [NEWS, FAQ, CANTEEN_PAGE], dropped=1)
+    text = editorial._chronology("tarifs de la cantine", [NEWS, FAQ, CANTEEN_PAGE], dropped=1)
     assert text.startswith("Constat (calculé) : 3 contenu(s) traitent de « tarifs de la cantine ».")
     assert "1. « Nouveaux tarifs de la cantine » (Actualité, modifié le 2025-12-10)" in text
     assert "3. « Restauration scolaire » (Page démarche, modifié le 2024-08-26)" in text
     assert "1 contenu(s) hors sujet écarté(s)" in text
-    single = tools._chronology("cantine", [NEWS], dropped=0)
+    single = editorial._chronology("cantine", [NEWS], dropped=0)
     assert "Seul contenu" in single and "hors sujet" not in single
 
 
@@ -69,8 +71,8 @@ BGE_M3_HITS = [
 
 
 def test_compare_sources_with_observed_search_results(monkeypatch):
-    monkeypatch.setattr(tools.index, "search", lambda topic, k=8: BGE_M3_HITS)
-    result = tools.compare_sources.invoke({"topic": "tarifs de la cantine"})
+    monkeypatch.setattr(index, "search", lambda topic, k=8: BGE_M3_HITS)
+    result = editorial.compare_sources.invoke({"topic": "tarifs de la cantine"})
     constat, _, details = result.partition("\n\n")
     assert constat.startswith("Constat (calculé)")
     news = constat.index("Nouveaux tarifs de la cantine à partir de janvier 2026")
@@ -83,17 +85,17 @@ def test_compare_sources_with_observed_search_results(monkeypatch):
 
 
 def test_double_subject_is_split():
-    assert tools._split_subjects("tarifs du conservatoire et de la carte résident") == [
+    assert editorial._split_subjects("tarifs du conservatoire et de la carte résident") == [
         "tarifs du conservatoire", "tarifs de la carte résident"]
-    assert tools._split_subjects("conservatoire et carte résident") == ["conservatoire", "carte résident"]
-    assert tools._split_subjects("horaires et tarifs de la piscine") == ["horaires et tarifs de la piscine"]
-    assert tools._split_subjects("tarifs de la cantine") == ["tarifs de la cantine"]
+    assert editorial._split_subjects("conservatoire et carte résident") == ["conservatoire", "carte résident"]
+    assert editorial._split_subjects("horaires et tarifs de la piscine") == ["horaires et tarifs de la piscine"]
+    assert editorial._split_subjects("tarifs de la cantine") == ["tarifs de la cantine"]
 
 
 def test_double_subject_is_compared_separately(monkeypatch):
     searched = []
-    monkeypatch.setattr(tools.index, "search", lambda topic, k=8: searched.append(topic) or BGE_M3_HITS)
-    result = tools.compare_sources.invoke({"topic": "tarifs du conservatoire et de la carte résident"})
+    monkeypatch.setattr(index, "search", lambda topic, k=8: searched.append(topic) or BGE_M3_HITS)
+    result = editorial.compare_sources.invoke({"topic": "tarifs du conservatoire et de la carte résident"})
     assert searched == ["tarifs du conservatoire", "tarifs de la carte résident"]
     assert result.startswith("Sujets distincts, comparés séparément")
     assert "## Sujet 1 : tarifs du conservatoire" in result and "## Sujet 2 : tarifs de la carte résident" in result
@@ -107,13 +109,13 @@ RESIDENT = [  # un groupe d'extraits par contenu
 
 
 def test_upcoming_change_is_flagged(monkeypatch):
-    monkeypatch.setattr(tools.config, "TODAY", date(2026, 12, 20))
-    text = tools._chronology("tarif de la carte résident", RESIDENT, dropped=0)
+    monkeypatch.setattr(config, "TODAY", date(2026, 12, 20))
+    text = editorial._chronology("tarif de la carte résident", RESIDENT, dropped=0)
     assert "date d'effet annoncée : 1er janvier 2027, dans 12 jours, PAS ENCORE EN VIGUEUR" in text
     assert "sans remplacer l'information actuelle" in text
 
 
 def test_change_already_in_force_is_not_flagged(monkeypatch):
-    monkeypatch.setattr(tools.config, "TODAY", date(2027, 2, 1))
-    text = tools._chronology("tarif de la carte résident", RESIDENT, dropped=0)
+    monkeypatch.setattr(config, "TODAY", date(2027, 2, 1))
+    text = editorial._chronology("tarif de la carte résident", RESIDENT, dropped=0)
     assert "date d'effet : 1er janvier 2027, en vigueur" in text and "PAS ENCORE" not in text

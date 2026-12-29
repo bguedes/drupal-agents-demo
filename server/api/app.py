@@ -30,8 +30,8 @@ from pydantic.json_schema import models_json_schema
 from ..agents import graph as G
 from ..core import config, tracing
 from ..core.schemas import SSE_EVENTS, Demande
-from ..knowledge import content
-from ..tools import catalog as tools
+from ..knowledge import content, nodes
+from ..tools import crm
 from . import chat_stream
 from .models import (ChatRequest, DetailOut, EventOut, EventPage, FeedbackRequest, FeedbackResponse, Page,
                      PublicationOut, ReindexResponse, TeaserOut)
@@ -240,7 +240,7 @@ app.openapi = openapi_schema
 def reindex() -> ReindexResponse:
     """Relit Drupal et reconstruit l'index des agents, après une modification dans le back-office."""
     try:
-        chunks = tools.refresh()
+        chunks = nodes.refresh()
     except Exception:
         log.exception("Réindexation impossible")
         raise HTTPException(503, DRUPAL_DOWN)
@@ -251,4 +251,4 @@ def reindex() -> ReindexResponse:
 @app.get("/api/requests", response_model=list[Demande], dependencies=[Depends(require_internal)])
 def list_requests(limit: int = Query(20, ge=1, le=MAX_REQUESTS_LISTED)) -> list[Demande]:
     """Demandes du CRM simulé, des plus récentes aux plus anciennes."""
-    return sorted(tools.load_crm(), key=lambda d: d.cree_le, reverse=True)[:limit]
+    return sorted(crm.load_crm(), key=lambda d: d.cree_le, reverse=True)[:limit]

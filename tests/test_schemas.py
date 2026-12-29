@@ -8,11 +8,10 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from pydantic import ValidationError
 
-from server.agents import graph as G
-from server.agents import guardrails as R
+from server.agents import graph as G, guardrails as R
 from server.core import config
 from server.core.schemas import Demande, RouteDecision
-from server.tools import catalog as tools
+from server.tools import catalog, crm, practical, search
 from server.tools.errors import tool_argument_error
 
 
@@ -76,14 +75,14 @@ def test_router_falls_back_when_model_server_is_down(monkeypatch):
 # ---------------------------------------------------------------- étape 2 : arguments des outils
 
 def test_tool_schemas_expose_allowed_values_to_the_model():
-    params = convert_to_openai_tool(tools.create_request)["function"]["parameters"]
+    params = convert_to_openai_tool(crm.create_request)["function"]["parameters"]
     assert params["properties"]["category"]["enum"][:2] == ["voirie", "proprete"]
     assert set(params["required"]) == {"category", "description", "citizen_name", "citizen_email"}
-    search = convert_to_openai_tool(tools.search_site)["function"]["parameters"]["properties"]
-    assert "evenement" in search["content_type"]["enum"]
+    search_args = convert_to_openai_tool(search.search_site)["function"]["parameters"]["properties"]
+    assert "evenement" in search_args["content_type"]["enum"]
 
 
-ALL_TOOLS = {t.name: t for t in tools.CITIZEN_INFO_TOOLS + tools.DEMARCHES_TOOLS + tools.EDITORIAL_TOOLS}
+ALL_TOOLS = {t.name: t for t in catalog.CITIZEN_INFO_TOOLS + catalog.DEMARCHES_TOOLS + catalog.EDITORIAL_TOOLS}
 
 
 @pytest.mark.parametrize("name", sorted(ALL_TOOLS))
@@ -107,21 +106,21 @@ def test_formats_are_sent_to_the_model(name, arg):
 @pytest.mark.parametrize("bad_date", ["12/01/2026", "2026-1-5", "demain"])
 def test_date_arguments_keep_their_format_check(bad_date):
     with pytest.raises(ValidationError) as exc:
-        tools.search_site.args_schema(query="cantine", updated_after=bad_date)
+        search.search_site.args_schema(query="cantine", updated_after=bad_date)
     assert exc.value.errors()[0]["type"] == "string_pattern_mismatch"
-    assert tools.search_site.args_schema(query="cantine", updated_after=" 2026-01-05 ").updated_after == "2026-01-05"
+    assert search.search_site.args_schema(query="cantine", updated_after=" 2026-01-05 ").updated_after == "2026-01-05"
 
 
 def test_common_variants_are_accepted_then_normalized():
-    assert "Aucun" in tools.get_request_status.invoke({"request_number": " vlm-2026-9999 "})
-    assert tools.get_agenda.invoke({"category": "concert", "start_date": " 2027-01-01 "})  # espaces retirés
-    assert "contenu" in tools.query_content.invoke({"content_type": "Actualités"})  # -> "article"
+    assert "Aucun" in crm.get_request_status.invoke({"request_number": " vlm-2026-9999 "})
+    assert practical.get_agenda.invoke({"category": "concert", "start_date": " 2027-01-01 "})  # espaces retirés
+    assert "contenu" in search.query_content.invoke({"content_type": "Actualités"})  # -> "article"
 
 
 def _run_tool_node(call: dict) -> ToolMessage:
     """Exécute un appel d'outil comme dans le graphe (un ToolNode LangGraph tourne dans un graphe)."""
     g = StateGraph(MessagesState)
-    g.add_node("outils", ToolNode(tools.DEMARCHES_TOOLS, handle_tool_errors=tool_argument_error))
+    g.add_node("outils", ToolNode(catalog.DEMARCHES_TOOLS, handle_tool_errors=tool_argument_error))
     g.add_edge(START, "outils")
     g.add_edge("outils", END)
     return g.compile().invoke({"messages": [AIMessage("", tool_calls=[call])]})["messages"][-1]
@@ -166,7 +165,7 @@ def test_agent_corrects_itself_after_refused_arguments(monkeypatch, tmp_path):
     answer = G.run_turn(G.build_graph(), "Lampadaire en panne, Jean Test, jean@example.com", "citoyen",
                         "corrige")
     assert "Demande créée" in answer
-    assert [d.email for d in tools.load_crm()][-1] == "jean@example.com"
+    assert [d.email for d in crm.load_crm()][-1] == "jean@example.com"
 
 
 def test_refused_search_does_not_count_as_reading_the_site():
@@ -180,26 +179,26 @@ def test_refused_search_does_not_count_as_reading_the_site():
 # ---------------------------------------------------------------- étape 3 : fichier du CRM
 
 def test_crm_file_is_validated_on_read_and_write(monkeypatch, tmp_path):
-    crm = tmp_path / "demandes.json"
-    monkeypatch.setattr(config, "CRM_FILE", crm)
-    assert len(tools.load_crm()) == 6  # historique fictif validé
-    tools.create_request.invoke({"category": "État civil", "description": "Copie d'acte de naissance",
+    crm_file = tmp_path / "demandes.json"
+    monkeypatch.setattr(config, "CRM_FILE", crm_file)
+    assert len(crm.load_crm()) == 6  # historique fictif validé
+    crm.create_request.invoke({"category": "État civil", "description": "Copie d'acte de naissance",
                                  "citizen_name": "Ana Lopez", "citizen_email": "ana@example.com"})
-    written = json.loads(crm.read_text(encoding="utf-8"))
+    written = json.loads(crm_file.read_text(encoding="utf-8"))
     assert written[-1]["categorie"] == "etat_civil" and written[-1]["cree_le"].count(":") == 2
     assert Demande.model_validate(written[-1]).statut == "Nouvelle"
 
 
 def test_corrupted_crm_file_stops_instead_of_being_overwritten(monkeypatch, tmp_path):
-    crm = tmp_path / "demandes.json"
-    crm.write_text('[{"numero": "pas-un-numero"}]', encoding="utf-8")
-    monkeypatch.setattr(config, "CRM_FILE", crm)
-    with pytest.raises(tools.CrmFileError):
-        tools.load_crm()
-    with pytest.raises(tools.CrmFileError):
-        tools.create_request.invoke({"category": "voirie", "description": "Lampadaire en panne",
+    crm_file = tmp_path / "demandes.json"
+    crm_file.write_text('[{"numero": "pas-un-numero"}]', encoding="utf-8")
+    monkeypatch.setattr(config, "CRM_FILE", crm_file)
+    with pytest.raises(crm.CrmFileError):
+        crm.load_crm()
+    with pytest.raises(crm.CrmFileError):
+        crm.create_request.invoke({"category": "voirie", "description": "Lampadaire en panne",
                                      "citizen_name": "Jean Test", "citizen_email": "jean@example.com"})
-    assert crm.read_text(encoding="utf-8") == '[{"numero": "pas-un-numero"}]'
+    assert crm_file.read_text(encoding="utf-8") == '[{"numero": "pas-un-numero"}]'
 
 
 def test_demande_rejects_bad_records():

@@ -7,11 +7,10 @@ list_stale_content(months=6), alors que l'outil a un seuil par défaut de 12 moi
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from server.agents import graph as G
-from server.agents import guardrails as R
+from server.agents import graph as G, guardrails as R
 from server.api import chat_stream
 from server.core import config
-from server.tools import catalog as tools
+from server.tools import editorial
 
 QUESTION = "Quels contenus du site sont obsolètes ou mal référencés ?"
 
@@ -39,10 +38,10 @@ def test_requested_threshold_is_kept():
 
 def test_tool_applies_and_states_editorial_policy(monkeypatch):
     monkeypatch.setattr(config, "STALE_MONTHS", 12)
-    default = tools.list_stale_content.invoke({})
+    default = editorial.list_stale_content.invoke({})
     assert default.startswith("Seuil d'ancienneté appliqué : 12 mois (politique éditoriale du site).")
-    assert default == tools.list_stale_content.invoke({"months": 12})
-    asked = tools.list_stale_content.invoke({"months": 120})
+    assert default == editorial.list_stale_content.invoke({"months": 12})
+    asked = editorial.list_stale_content.invoke({"months": 120})
     assert asked.startswith("Seuil d'ancienneté appliqué : 120 mois (demandé).")
     assert "1. Contenus non mis à jour depuis plus de 120 mois (0) :\nAucun." in asked
     assert "Inscriptions scolaires" in asked.split("2. Contenus sans meta description")[1]  # section 2 inchangée
@@ -52,7 +51,7 @@ def test_stale_and_missing_meta_are_two_separate_sections(monkeypatch):
     """Constaté avec Gemma 4 sur « depuis plus de 2 ans » : une liste unique mêlant les deux constats lui faisait
     présenter les contenus sans meta description comme des contenus anciens."""
     monkeypatch.setattr(config, "STALE_MONTHS", 12)
-    result = tools.list_stale_content.invoke({"months": 24})
+    result = editorial.list_stale_content.invoke({"months": 24})
     stale, no_meta = result.split("2. Contenus sans meta description")
     assert "1. Contenus non mis à jour depuis plus de 24 mois" in stale
     assert "Conclure un PACS" in stale and "meta description" not in stale.split("\n\n", 1)[1]

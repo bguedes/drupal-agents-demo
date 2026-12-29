@@ -193,12 +193,12 @@ def test_feedback_records_score(monkeypatch):
 
 
 def test_internal_routes_disabled_without_token_and_protected_with_it(monkeypatch):
-    monkeypatch.setattr(api.tools.config, "CRM_FILE", Path(api.tools.config.DATA_DIR / "crm" / "absent.json"))
+    monkeypatch.setattr(api.config, "CRM_FILE", Path(api.config.DATA_DIR / "crm" / "absent.json"))
     assert client.post("/api/reindex").status_code == 403
     assert client.get("/api/requests").status_code == 403
     monkeypatch.setattr(api, "ADMIN_TOKEN", TOKEN)
     assert client.get("/api/requests").status_code == 401
-    monkeypatch.setattr(api.tools, "refresh", lambda: 321)
+    monkeypatch.setattr(api.nodes, "refresh", lambda: 321)
     assert client.post("/api/reindex", headers=INTERNAL).json() == {"chunks": 321}
     demandes = client.get("/api/requests", params={"limit": 3}, headers=INTERNAL).json()
     assert len(demandes) == 3 and demandes[0]["numero"] == "VLM-2026-0006"  # plus récente d'abord
