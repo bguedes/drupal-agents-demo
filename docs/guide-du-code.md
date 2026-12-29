@@ -1096,10 +1096,30 @@ La sortie est contrainte par le schéma côté serveur, puis validée par Pydant
 le serveur ne répond pas, des règles choisissent la route, et le garde-fou `routage_de_secours` apparaît dans la
 trace. Un test couvre les deux cas.
 
+**Pourquoi pas un modèle de décision comme Jev pour le routeur ?**
+Le routage est une décision fermée, donc un bon candidat : Jev (TypeSafe) choisit parmi des options et renvoie des
+probabilités, sans générer de texte. On pourrait demander une précision à l'usager quand la confiance est basse, alors que
+`routage_de_secours` ne réagit qu'à une sortie inexploitable. Mais Jev est un service hébergé : les questions des usagers
+sortiraient de la machine. En production, je le comparerais au LLM actuel, sous réserve de l'hébergement des données, avec
+un jeu d'évaluation enrichi de questions ambiguës.
+
 **Et si le modèle passe de mauvais arguments à un outil ?**
 Le middleware `ArgumentsRefuses` valide avec le schéma Pydantic avant d'exécuter. Le modèle reçoit un message en français qui dit
 quel champ est faux et ce qui est attendu, et il corrige. Vérifié en réel : « trottoir » corrigé en
 « encombrants ».
+
+**Pourquoi pas Deep Agents de LangChain pour les garde-fous ?**
+Deep Agents est une surcouche de `create_agent` : les garde-fous personnalisés s'y écrivent avec les mêmes middlewares, et
+les règles métier resteraient à notre charge. Il ajoute surtout des outils par défaut (fichiers, sous-agents), alors
+qu'un petit modèle choisit mal au-delà de trois ou quatre outils. Il vise les tâches longues et autonomes, par exemple un
+audit complet du site avec planification et rapport.
+
+**Les skills de LangChain seraient-ils utiles ?**
+Un skill est un fichier `SKILL.md` dont l'agent ne voit d'abord que le nom et la description, et qu'il charge au besoin. C'est
+utile quand un agent a trop de spécialités pour un seul prompt. Ici, le routeur et les agents spécialisés jouent déjà ce
+rôle, de façon plus prévisible avec un petit modèle, qui pourrait oublier de charger le bon skill. Je les introduirais pour
+le copilote éditorial, par exemple une charte de rédaction par collectivité. Un skill reste une consigne : il ne remplace
+pas un garde-fou.
 
 **Pourquoi la recherche vectorielle et pas la recherche de Drupal ?**
 La recherche de Drupal (Search API) est lexicale par défaut ; les usagers n'emploient pas les mots du site. En
