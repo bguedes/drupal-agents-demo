@@ -1,8 +1,8 @@
 """Arguments des outils : le contrat entre le LLM et chaque outil.
 
 Ces schémas sont envoyés au LLM avec la description de l'outil : il connaît les valeurs et les formats acceptés avant
-d'appeler. Un argument invalide est refusé avant l'exécution (message au modèle : app/tool_errors.py).
-Une valeur vide ("") signifie « pas de filtre ». Types réutilisables : app/tool_types.py.
+d'appeler. Un argument invalide est refusé avant l'exécution (message au modèle : server/tool_errors.py).
+Une valeur vide ("") signifie « pas de filtre ». Types réutilisables : server/tool_types.py.
 """
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ class AgendaArgs(BaseModel):
 class OpeningHoursArgs(BaseModel):
     """Horaires d'un service municipal."""
     service: str = Field(min_length=2, description="Service municipal (mairie, piscine, médiathèque...).")
+    day: DateArg = Field(default="", description=(
+        "Jour demandé par l'usager (« demain », « samedi », « le 6 janvier »), AAAA-MM-JJ ; vide s'il n'en cite pas."))
 
 
 # ---------------------------------------------------------------- agent Démarches

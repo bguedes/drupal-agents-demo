@@ -1,16 +1,16 @@
 """Démo en ligne de commande.
 
-    python -m app.cli                 # conversation, mode citoyen
-    python -m app.cli --editorial     # conversation, copilote éditorial
-    python -m app.cli "Quels sont les horaires de la piscine ?"
+    python -m server.cli                 # conversation, mode citoyen
+    python -m server.cli --editorial     # conversation, copilote éditorial
+    python -m server.cli "Quels sont les horaires de la piscine ?"
 """
 import argparse
 import uuid
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from .graph import GuardrailNotice, build_graph, guardrails_of, run_turn
-from .tools import NEWER_NEWS
+from .graph import build_graph, run_turn
+from .guardrails import NEWER_NEWS, GuardrailNotice, guardrails_of
 
 
 def trace(node, item):

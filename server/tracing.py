@@ -8,7 +8,8 @@ Un tour de conversation = une trace Langfuse :
   - user     = mode (citoyen / editorial) ;
   - tags     = mode + route choisie par le routeur (info, demarche, hors_sujet) ;
   - metadata = route et garde-fous déclenchés (recherche de repli, liens retirés) ;
-  - enfants  = étapes LangGraph, appels LLM et outils, via le callback LangChain de Langfuse.
+  - enfants  = étapes LangGraph, appels LLM et outils, via le callback LangChain de Langfuse, et une observation
+               « guardrail » par garde-fou déclenché (record_guardrail), avec l'avant et l'après.
 Le retour 👍 / 👎 de l'usager devient un score « retour-usager » sur la trace.
 
 SDK Langfuse v5 (langfuse>=5,<6) : serveur Langfuse 4.59 minimum, Python 3.11 minimum.
@@ -23,15 +24,13 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import config
+from .guardrails import INFO_GUARDRAILS
 
 log = logging.getLogger("valmont.tracing")
 
 TRACE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 FEEDBACK_SCORE = "retour-usager"
 MAX_COMMENT_CHARS = 500
-# Garde-fous qui complètent une recherche sans corriger le modèle : tag et métadonnées, mais pas de niveau WARNING.
-# Nom défini par graph.GUARDRAIL_NEWER (graph importe ce module : pas d'import dans l'autre sens).
-INFO_GUARDRAILS = frozenset({"actualite_plus_recente"})
 
 
 @dataclass
@@ -63,9 +62,12 @@ def _start(question: str, mode: str, thread_id: str):
         from langfuse import Langfuse, propagate_attributes
         from langfuse.langchain import CallbackHandler
         lf = client()
-        trace_id = Langfuse.create_trace_id()
+        # Dans une expérience Langfuse (scripts/evaluer.py), le tour se range dans la trace de la question évaluée
+        current = lf.get_current_trace_id()
+        trace_id = current or Langfuse.create_trace_id()
         root = lf.start_as_current_observation(as_type="agent", name=f"assistant-{mode}",
-                                               trace_context={"trace_id": trace_id}, input={"question": question})
+                                               trace_context=None if current else {"trace_id": trace_id},
+                                               input={"question": question})
         attrs = propagate_attributes(user_id=mode, session_id=thread_id, tags=[mode], trace_name=f"assistant-{mode}")
         return trace_id, root, attrs, CallbackHandler
     except Exception:
@@ -132,6 +134,24 @@ def _record(span, turn: TurnTrace, mode: str, propagate_attributes, failed: bool
                         level="WARNING" if set(turn.guardrails) - INFO_GUARDRAILS else "DEFAULT")
     except Exception:
         log.warning("Langfuse : métadonnées de fin de tour non enregistrées", exc_info=True)
+
+
+def record_guardrail(name: str, before, after, details="") -> None:
+    """Observation « guardrail » pour un garde-fou déclenché : ce que le modèle a produit (input), ce que le harness
+    en a fait (output). Elle se range sous l'étape en cours (model, tools, routeur), car le callback Langfuse place
+    chaque étape dans le contexte OpenTelemetry. Sans effet hors d'un tour tracé."""
+    if not enabled():
+        return
+    try:
+        from opentelemetry import trace as otel
+        if not otel.get_current_span().get_span_context().is_valid:
+            return  # hors d'un tour : pas de trace orpheline
+        text = details if isinstance(details, str) else " ; ".join(map(str, details))
+        client().start_observation(as_type="guardrail", name=name, input=before, output=after,
+                                   level="DEFAULT" if name in INFO_GUARDRAILS else "WARNING",
+                                   status_message=text[:500] or None).end()
+    except Exception:
+        log.warning("Langfuse : garde-fou %s non enregistré", name, exc_info=True)
 
 
 def trace_url(trace_id: str | None) -> str | None:

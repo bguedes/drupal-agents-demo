@@ -10,8 +10,9 @@ from datetime import date
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream, config, tools
-from app import graph as G
+from server import chat_stream, config, tools
+from server import graph as G
+from server import guardrails as R
 
 
 # ---------- telephone_corrige ----------
@@ -23,8 +24,9 @@ def test_site_phone_numbers_are_known():
 @pytest.mark.parametrize("text, expected, changed", [
     ("Appelez le 01 30 00 00 00.", "Appelez le 01 30 00 00 00.", False),
     ("Appelez le 01.30.00.00.00.", "Appelez le 01.30.00.00.00.", False),
-    # tronqué, mais 8 numéros du site commencent ainsi : retiré plutôt que deviné
-    ("Contactez la mairie au 01 30 00 00.", f"Contactez la mairie au {tools.PHONE_REMOVED}.", True),
+    # tronqué, et 8 numéros du site commencent ainsi : l'accueil de la mairie, qui oriente vers tous les services
+    ("Contactez la mairie au 01 30 00 00.", "Contactez la mairie au 01 30 00 00 00.", True),
+    ("Pour la collecte : 01 30 00 00.", "Pour la collecte : 01 30 00 00 00 (accueil de la mairie).", True),
     ("Appelez le 01 99 88 77 66.", f"Appelez le {tools.PHONE_REMOVED}.", True),
     ("Tranche C : 3,80 euros, quotient de 1 500 euros, le 2026-01-05.", None, False),
 ])
@@ -40,6 +42,11 @@ def test_truncated_phone_matching_one_number_is_completed(monkeypatch):
     assert out == "Mairie : 01 30 00 00 00." and changes == ["01 30 00 00 -> 01 30 00 00 00"]
 
 
+def test_ambiguous_phone_without_the_switchboard_is_removed(monkeypatch):
+    monkeypatch.setattr(tools, "known_phones", lambda: {"0145000010": "01 45 00 00 10", "0145000020": "01 45 00 00 20"})
+    assert tools.sanitize_phones("Tél. 01 45 00 00.")[0] == f"Tél. {tools.PHONE_REMOVED}."
+
+
 # ---------- date_corrigee ----------
 
 @pytest.mark.parametrize("question, expected", [
@@ -52,7 +59,7 @@ def test_truncated_phone_matching_one_number_is_completed(monkeypatch):
 ])
 def test_since_month(monkeypatch, question, expected):
     monkeypatch.setattr(config, "TODAY", date(2026, 12, 21))
-    assert G._since_month(question) == expected
+    assert R.since_month(question) == expected
 
 
 def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
@@ -60,12 +67,12 @@ def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
     msg = AIMessage("", tool_calls=[
         {"name": "query_content", "id": "q1", "args": {"content_type": "article", "updated_after": "2024-10-01"}},
         {"name": "get_agenda", "id": "a1", "args": {"start_date": "2027-01-01"}}])
-    fixed = G._correct_month_dates(msg, "Quelles sont les actualités publiées depuis octobre ?")
+    fixed = R.correct_month_dates(msg, "Quelles sont les actualités publiées depuis octobre ?")
     assert fixed.tool_calls[0]["args"]["updated_after"] == "2026-10-01"
     assert fixed.tool_calls[1]["args"] == {"start_date": "2027-01-01"}
     assert fixed.response_metadata["dates_corrigees"] == ["updated_after=2024-10-01 -> 2026-10-01"]
     right = AIMessage("", tool_calls=[{"name": "query_content", "id": "q1", "args": {"updated_after": "2026-10-01"}}])
-    assert G._correct_month_dates(right, "Actualités depuis octobre ?") is right
+    assert R.correct_month_dates(right, "Actualités depuis octobre ?") is right
 
 
 # ---------- bloc_outil_retire ----------
@@ -73,20 +80,20 @@ def test_month_date_is_corrected_only_for_date_filters(monkeypatch):
 def test_fake_tool_response_is_removed():
     msg = AIMessage("Il faut corriger la FAQ.\n\n---\n\n<tool_response>\nConstat (calculé) : 2 contenu(s)…\n"
                     "La carte résident coûte 20 euros pour une année.\n</tool_response>")
-    out = G._strip_tool_blocks(msg)
+    out = R.strip_tool_blocks(msg)
     assert out.content == "Il faut corriger la FAQ."
     assert out.response_metadata["blocs_outil_retires"][0].startswith("<tool_response> Constat")
-    assert G.guardrails_of(out) == [G.GUARDRAIL_BLOCK]
+    assert R.guardrails_of(out) == [R.GUARDRAIL_BLOCK]
 
 
 def test_unclosed_tool_block_and_stray_tags_are_removed():
-    out = G._strip_tool_blocks(AIMessage("Réponse.</tool_call>\n<tool_response>\n{\"faux\": 1}"))
+    out = R.strip_tool_blocks(AIMessage("Réponse.</tool_call>\n<tool_response>\n{\"faux\": 1}"))
     assert out.content == "Réponse."
 
 
 def test_answer_without_tool_block_is_untouched():
     msg = AIMessage("Réponse ordinaire, avec une balise <b>HTML</b>.")
-    assert G._strip_tool_blocks(msg) is msg and "blocs_outil_retires" not in msg.response_metadata
+    assert R.strip_tool_blocks(msg) is msg and "blocs_outil_retires" not in msg.response_metadata
 
 
 # ---------- liens_retires : URL entre parenthèses simples ----------
@@ -110,7 +117,7 @@ class TruncatedPhoneLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -127,7 +134,7 @@ def test_citizen_answer_phone_and_link_are_checked(monkeypatch):
     seen = []
     result = G.run_turn_traced(G.build_graph(), "Quel est le nom du maire ?", "citoyen", "tel",
                                on_event=lambda n, i: seen.append(i))
-    assert "01 30 00 00 " not in result.answer + " " and tools.PHONE_REMOVED in result.answer
+    assert "01 30 00 00 00" in result.answer and tools.PHONE_REMOVED not in result.answer
     assert "localhost:8/" not in result.answer
     names = [e.name for m in seen for n, e in chat_stream.step_events("agent_info", m) if n == "guardrail"]
     assert "telephone_corrige" in names and "liens_retires" in names
@@ -139,7 +146,7 @@ class OldYearLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -217,7 +224,7 @@ class DamagedHostLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):

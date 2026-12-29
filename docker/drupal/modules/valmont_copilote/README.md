@@ -4,7 +4,7 @@ Module Drupal qui met le copilote éditorial dans le back-office : contenus à r
 Il est en **lecture seule** : aucune de ses routes n'écrit dans les contenus.
 
 Le module n'est qu'une interface. Les agents, leurs outils et leurs garde-fous sont dans l'API Python de ce dépôt
-(`app/`), sans laquelle seule la liste des contenus à revoir fonctionne.
+(`server/`), sans laquelle seule la liste des contenus à revoir fonctionne.
 
 - [Prérequis](#prérequis)
 - [Utilisation](#utilisation)
@@ -74,7 +74,7 @@ docker compose up -d --build drupal
    ```
 
 5. Si les types de contenu diffèrent de ceux de la démo, adapter la constante `BUNDLES` de `src/ContentReview.php`,
-   comme `DRUPAL_BUNDLES` dans `app/config.py`. La liste cherche la meta description dans le champ
+   comme `DRUPAL_BUNDLES` dans `server/config.py`. La liste cherche la meta description dans le champ
    `field_meta_description`.
 
 Les réponses arrivent au fil de l'eau (SSE) : un proxy placé devant Drupal ne doit pas les mettre en tampon, et son

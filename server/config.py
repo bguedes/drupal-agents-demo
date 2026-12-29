@@ -3,6 +3,8 @@ import os
 from datetime import date
 from pathlib import Path
 
+from .fr_dates import long_date
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -49,11 +51,13 @@ CRM_FILE = DATA_DIR / "crm" / "demandes.json"
 
 # Date de référence pour l'audit de fraîcheur (par défaut : aujourd'hui)
 TODAY = date.fromisoformat(os.getenv("TODAY") or date.today().isoformat())
+# Date du jour donnée aux modèles, avec le jour de la semaine : sans lui, « demain » devient un jour au hasard
+TODAY_FR = f"{long_date(TODAY)} ({TODAY:%d/%m/%Y})"
 # Politique éditoriale : un contenu non mis à jour depuis ce nombre de mois est signalé comme obsolète, sauf si le
 # contributeur demande un autre seuil dans sa question
 STALE_MONTHS = int(os.getenv("STALE_MONTHS") or 12)
 
-# Traçabilité Langfuse (optionnelle : sans clés, désactivée). Voir app/tracing.py.
+# Traçabilité Langfuse (optionnelle : sans clés, désactivée). Voir server/tracing.py.
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
 # Adresse vue par l'application (depuis un conteneur : http://host.docker.internal:3000)

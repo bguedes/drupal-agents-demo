@@ -6,8 +6,8 @@ courte, est classée au-delà des 6 premiers résultats et la réponse donne les
 """
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream, tools
-from app import graph as G
+from server import chat_stream, tools
+from server import guardrails as R
 
 NEWS = "/actualites/nouveaux-tarifs-cantine-2026"
 
@@ -50,7 +50,7 @@ def test_search_site_inserts_news_after_page_and_marks_trace():
     text, added = msg.content, msg.artifact[tools.NEWER_NEWS]
     if any(NEWS in u for u in added):  # ajoutée par le garde-fou (et non déjà trouvée par la recherche)
         assert text.index("restauration-scolaire") < text.index("Actualité plus récente sur le même sujet")
-        assert G.guardrails_of(msg) == [G.GUARDRAIL_NEWER]
+        assert R.guardrails_of(msg) == [R.GUARDRAIL_NEWER]
         events = [e for name, e in chat_stream.step_events("outils_info", msg) if name == "guardrail"]
         assert events[0].name == "actualite_plus_recente" and events[0].details == added
     assert NEWS in text  # dans tous les cas, l'actualité est lue
@@ -67,4 +67,4 @@ def test_plain_invoke_returns_text():
 
 def test_no_news_no_guardrail():
     msg = ToolMessage("x", tool_call_id="1", name="search_site", artifact={tools.NEWER_NEWS: []})
-    assert G.guardrails_of(msg) == [] and G.guardrails_of(AIMessage("ok")) == []
+    assert R.guardrails_of(msg) == [] and R.guardrails_of(AIMessage("ok")) == []

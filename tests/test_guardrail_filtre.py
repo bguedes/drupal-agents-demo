@@ -6,8 +6,9 @@ ajoute content_type="page" ; l'actualité des tarifs 2026 n'est jamais lue et la
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chat_stream
-from app import graph as G
+from server import chat_stream
+from server import graph as G
+from server import guardrails as R
 
 QUESTION = "Combien coûte la cantine avec un quotient familial de 800 euros ?"
 
@@ -26,17 +27,17 @@ QUESTION = "Combien coûte la cantine avec un quotient familial de 800 euros ?"
      ["content_type", "service", "updated_after"]),
 ])
 def test_unrequested_filters(args, question, dropped):
-    assert G._unrequested_filters(args, question) == dropped
+    assert R.unrequested_filters(args, question) == dropped
 
 
 def test_message_is_left_untouched_without_unrequested_filter():
     msg = AIMessage("", tool_calls=[{"name": "search_site", "id": "s1", "args": {"query": "cantine"}}])
-    assert G._drop_unrequested_filters(msg, QUESTION) is msg
+    assert R.drop_unrequested_filters(msg, QUESTION) is msg
 
 
 def test_other_tools_are_not_checked():
     msg = AIMessage("", tool_calls=[{"name": "query_content", "id": "q1", "args": {"content_type": "page"}}])
-    assert G._drop_unrequested_filters(msg, QUESTION) is msg
+    assert R.drop_unrequested_filters(msg, QUESTION) is msg
 
 
 class FiltersPagesLLM:
@@ -45,7 +46,7 @@ class FiltersPagesLLM:
     def bind(self, **_):
         return self
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, _tools, **_):
         return self
 
     def invoke(self, messages):
@@ -65,7 +66,7 @@ def test_unrequested_filter_is_removed_and_newer_news_is_read(monkeypatch):
     result = G.run_turn_traced(G.build_graph(), QUESTION, "citoyen", "filtre", on_event=lambda n, i: seen.append(i))
     calls = [c for m in seen if isinstance(m, AIMessage) for c in m.tool_calls]
     assert calls and "content_type" not in calls[0]["args"]  # l'appel exécuté n'a plus le filtre
-    assert [g for m in seen for g in G.guardrails_of(m)][0] == G.GUARDRAIL_FILTER
+    assert [g for m in seen for g in R.guardrails_of(m)][0] == R.GUARDRAIL_FILTER
     assert "[Actualité" in result.answer  # sans le filtre, la recherche ramène aussi les actualités
     events = [e for m in seen for name, e in chat_stream.step_events("agent_info", m) if name == "guardrail"]
     assert events[0].name == "filtre_non_demande" and events[0].details == ["content_type=page"]

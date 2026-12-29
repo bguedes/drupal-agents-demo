@@ -6,6 +6,7 @@
 #   ./run.sh reindex : relit Drupal et reconstruit l'index de l'API en marche (Docker ou non)
 #   ./run.sh front   : site public React sur le port 5173 (demande ./run.sh api)
 #   ./run.sh test    : tests sans LLM
+#   ./run.sh eval    : évaluation avec le vrai modèle, scores dans Langfuse (options : scripts/evaluer.py)
 #   ./run.sh carte   : carte en 2D de l'index vectoriel (data/carte-index.html)
 #   ./run.sh demo-maire [retirer] : ajoute (ou retire) la page « Le maire et les adjoints » dans le Drupal Docker
 set -euo pipefail
@@ -30,12 +31,12 @@ case "${1:-api}" in
     "$PY" -m venv .venv
     .venv/bin/pip install -q --upgrade pip
     .venv/bin/pip install -q -r requirements.txt
-    .venv/bin/python -m app.index
+    .venv/bin/python -m server.index
     echo "Prêt. Lancez : ./run.sh api, puis ./run.sh front"
     ;;
-  cli)  check_server; shift; .venv/bin/python -m app.cli "$@" ;;
+  cli)  check_server; shift; .venv/bin/python -m server.cli "$@" ;;
   carte) shift; .venv/bin/python scripts/carte_index.py "$@" ;;
-  api)  check_server; .venv/bin/uvicorn app.api:app --port 8000 ;;
+  api)  check_server; .venv/bin/uvicorn server.api:app --port 8000 ;;
   reindex)
     [ -n "${API_ADMIN_TOKEN:-}" ] || { echo "API_ADMIN_TOKEN absent de .env : lancez python3 scripts/init_env.py"; exit 1; }
     curl -sf -X POST -H "Authorization: Bearer $API_ADMIN_TOKEN" "${API_URL:-http://localhost:8000}/api/reindex" \
@@ -43,11 +44,12 @@ case "${1:-api}" in
     ;;
   front) cd frontend && { [ -d node_modules ] || npm install; } && npm run dev ;;
   test) EMBED_MODEL=fake .venv/bin/python -m pytest tests -q ;;
+  eval) check_server; shift; .venv/bin/python scripts/evaluer.py "$@" ;;
   demo-maire)
     # MSYS_NO_PATHCONV : sous Git Bash (Windows), empêche la réécriture des chemins du conteneur
     MSYS_NO_PATHCONV=1 docker compose cp docker/drupal/demo_maire.php drupal:/tmp/demo_maire.php
     MSYS_NO_PATHCONV=1 docker compose exec -T drupal drush php:script /tmp/demo_maire.php -- ${2:-}
     echo "Puis réindexez : ./run.sh reindex"
     ;;
-  *) echo "Usage : ./run.sh [setup|api|reindex|cli|front|test|carte|demo-maire [retirer]]"; exit 1 ;;
+  *) echo "Usage : ./run.sh [setup|api|reindex|cli|front|test|eval|carte|demo-maire [retirer]]"; exit 1 ;;
 esac

@@ -68,6 +68,29 @@ def cited_dates(text: str) -> set[date]:
     return found
 
 
+PERIOD = re.compile(
+    r"\bdu (?:(?:" + "|".join(WEEKDAYS) + r") )?(1er|\d{1,2})(?: (" + "|".join(_PLAIN_MONTHS) + r"))?(?: (20\d\d))?"
+    r" au (?:(?:" + "|".join(WEEKDAYS) + r") )?(1er|\d{1,2}) (" + "|".join(_PLAIN_MONTHS) + r") (20\d\d)\b")
+
+
+def cited_periods(text: str) -> list[tuple[date, date]]:
+    """Périodes « du 21 décembre 2026 au 4 janvier 2027 » d'un texte, bornes comprises. Le mois et l'année du début
+    peuvent manquer : « du 21 au 27 décembre 2026 », « du 21 décembre au 4 janvier 2027 »."""
+    found = []
+    for day1, month1, year1, day2, month2, year2 in PERIOD.findall(_plain(text)):
+        end_month = _PLAIN_MONTHS.index(month2) + 1
+        start_month = _PLAIN_MONTHS.index(month1) + 1 if month1 else end_month
+        start_year = int(year1) if year1 else int(year2) - (start_month > end_month)
+        try:
+            start = date(start_year, start_month, 1 if day1 == "1er" else int(day1))
+            end = date(int(year2), end_month, 1 if day2 == "1er" else int(day2))
+        except ValueError:
+            continue
+        if start <= end:
+            found.append((start, end))
+    return found
+
+
 ISO_DATE = re.compile(r"\b(20\d\d)-(\d{2})-(\d{2})\b")
 
 

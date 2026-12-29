@@ -1,6 +1,6 @@
 """Diffusion d'un tour de conversation en Server-Sent Events (SSE) : un événement par étape des agents.
 
-Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de app/schemas.py
+Événements (champ `event`, données JSON dans `data`), décrits par les modèles Pydantic de server/schemas.py
 (SSE_EVENTS) et publiés dans /openapi.json :
   start        {thread_id, mode}                      début du tour
   route        {node, route}                          décision du routeur (info, demarche, hors_sujet)
@@ -33,6 +33,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel
 
 from . import graph as G
+from .guardrails import GuardrailNotice, details_of, guardrails_of
 from .schemas import (SSE_EVENTS, AnswerEvent, ErrorEvent, GuardrailEvent, RouteEvent, StartEvent, ToolCallEvent,
                       ToolResultEvent)
 
@@ -43,19 +44,6 @@ MAX_TOOL_RESULT_CHARS = 2000
 ERROR_MESSAGE = "L'assistant est momentanément indisponible. Réessayez dans quelques instants."
 EMPTY_ANSWER = "Je n'ai pas pu formuler de réponse. Pouvez-vous reformuler votre question ?"
 _DONE = object()
-
-# Explication de chaque garde-fou dans la trace (liens_retires : la liste des liens retirés)
-GUARDRAIL_DETAILS = {
-    G.GUARDRAIL_FALLBACK: "réponse sans lecture du site : recherche lancée par le harness",
-    G.GUARDRAIL_EMAIL: "adresse e-mail absente des messages de l'usager : demande non créée, adresse redemandée",
-    G.GUARDRAIL_REPAIRED: "appel d'outil écrit en texte par le modèle : converti en appel et exécuté",
-}
-# Garde-fous dont le détail est une liste rangée dans response_metadata
-GUARDRAIL_LISTS = {G.GUARDRAIL_LINKS: "liens_retires", G.GUARDRAIL_FILTER: "filtres_retires",
-                   G.GUARDRAIL_NEWER: G.NEWER_NEWS, G.GUARDRAIL_UNSOURCED: "donnees_non_sourcees",
-                   G.GUARDRAIL_PHONE: "telephones_corriges", G.GUARDRAIL_DATE: "dates_corrigees",
-                   G.GUARDRAIL_BLOCK: "blocs_outil_retires",
-                   G.GUARDRAIL_LINK_REPAIRED: "liens_repares"}
 
 
 def sse(event: str, data: BaseModel) -> str:
@@ -72,13 +60,11 @@ def step_events(node: str, item, with_results: bool = True) -> list[tuple[str, B
     des résultats d'outils n'est pas diffusé (il peut contenir le suivi d'une demande du CRM)."""
     if isinstance(item, str):
         return [("route", RouteEvent(node=node, route=item))]
-    if isinstance(item, G.GuardrailNotice):
+    if isinstance(item, GuardrailNotice):
         return [("guardrail", GuardrailEvent(node=node, name=item.name, details=item.details))]
     events: list[tuple[str, BaseModel]] = []
-    meta = (item.response_metadata if isinstance(item, AIMessage) else getattr(item, "artifact", None)) or {}
-    for name in G.guardrails_of(item):
-        details = GUARDRAIL_DETAILS.get(name) or meta.get(GUARDRAIL_LISTS.get(name, ""), [])
-        events.append(("guardrail", GuardrailEvent(node=node, name=name, details=details)))
+    for name in guardrails_of(item):
+        events.append(("guardrail", GuardrailEvent(node=node, name=name, details=details_of(item, name))))
     if isinstance(item, AIMessage):
         for call in item.tool_calls:
             events.append(("tool_call", ToolCallEvent(node=node, name=call["name"], args=call["args"])))
