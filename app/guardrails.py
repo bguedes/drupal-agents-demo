@@ -43,7 +43,7 @@ GUARDRAIL_LINK_REPAIRED = "lien_repare"
 # Garde-fous qui complètent une recherche sans corriger le modèle : pas de niveau WARNING dans Langfuse
 INFO_GUARDRAILS = frozenset({GUARDRAIL_NEWER})
 
-NEWER_NEWS = "actualites_plus_recentes"  # clé de l'artefact de search_site
+NEWER_NEWS = "actualites_plus_recentes"  # clé de l'artefact de search_site et de get_opening_hours
 
 # Clé de response_metadata posée par chaque garde-fou d'un agent, dans l'ordre d'affichage
 METADATA_KEYS = {
@@ -78,7 +78,7 @@ ROUTE_FALLBACK_NOTICE = GuardrailNotice(GUARDRAIL_ROUTE, "sortie du routeur inex
 
 def guardrails_of(message) -> list[str]:
     """Garde-fous déclenchés par un message : ceux de l'agent (marqués dans response_metadata), ou l'ajout
-    d'actualités plus récentes par search_site (dans l'artefact du résultat)."""
+    d'actualités plus récentes par search_site ou get_opening_hours (dans l'artefact du résultat)."""
     if isinstance(message, ToolMessage):
         return [GUARDRAIL_NEWER] if (message.artifact or {}).get(NEWER_NEWS) else []
     if not isinstance(message, AIMessage):

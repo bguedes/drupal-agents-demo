@@ -546,7 +546,10 @@ L'architecture suit quatre principes :
   - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et
     chaque numéro de téléphone aux numéros du site. Un lien abîmé dont le chemin désigne une seule page du site
     est réparé, un lien inventé est retiré ; un numéro tronqué est
-    complété s'il ne peut correspondre qu'à un seul numéro du site, sinon retiré ;
+    complété s'il ne peut correspondre qu'à un seul numéro du site ; s'il en désigne plusieurs, l'accueil de la mairie
+    est donné ; un numéro inconnu est retiré ;
+  - **fermeture exceptionnelle** : `get_opening_hours` ajoute aux horaires d'un service l'actualité qui annonce sa
+    fermeture, en cours ou à venir (garde-fou `actualite_plus_recente`) ;
   - **date de filtre recalculée** : pour « depuis octobre », la date du filtre est calculée par le code (le plus
     récent mois d'octobre passé), pas choisie par le modèle ;
   - **faux résultat d'outil retiré** : un bloc `<tool_response>` écrit par le modèle dans sa réponse est supprimé ;

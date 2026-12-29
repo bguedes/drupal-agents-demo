@@ -24,8 +24,9 @@ def test_site_phone_numbers_are_known():
 @pytest.mark.parametrize("text, expected, changed", [
     ("Appelez le 01 30 00 00 00.", "Appelez le 01 30 00 00 00.", False),
     ("Appelez le 01.30.00.00.00.", "Appelez le 01.30.00.00.00.", False),
-    # tronqué, mais 8 numéros du site commencent ainsi : retiré plutôt que deviné
-    ("Contactez la mairie au 01 30 00 00.", f"Contactez la mairie au {tools.PHONE_REMOVED}.", True),
+    # tronqué, et 8 numéros du site commencent ainsi : l'accueil de la mairie, qui oriente vers tous les services
+    ("Contactez la mairie au 01 30 00 00.", "Contactez la mairie au 01 30 00 00 00.", True),
+    ("Pour la collecte : 01 30 00 00.", "Pour la collecte : 01 30 00 00 00 (accueil de la mairie).", True),
     ("Appelez le 01 99 88 77 66.", f"Appelez le {tools.PHONE_REMOVED}.", True),
     ("Tranche C : 3,80 euros, quotient de 1 500 euros, le 2026-01-05.", None, False),
 ])
@@ -39,6 +40,11 @@ def test_truncated_phone_matching_one_number_is_completed(monkeypatch):
                                                          "0145000000": "01 45 00 00 00"})
     out, changes = tools.sanitize_phones("Mairie : 01 30 00 00.")
     assert out == "Mairie : 01 30 00 00 00." and changes == ["01 30 00 00 -> 01 30 00 00 00"]
+
+
+def test_ambiguous_phone_without_the_switchboard_is_removed(monkeypatch):
+    monkeypatch.setattr(tools, "known_phones", lambda: {"0145000010": "01 45 00 00 10", "0145000020": "01 45 00 00 20"})
+    assert tools.sanitize_phones("Tél. 01 45 00 00.")[0] == f"Tél. {tools.PHONE_REMOVED}."
 
 
 # ---------- date_corrigee ----------
@@ -128,7 +134,7 @@ def test_citizen_answer_phone_and_link_are_checked(monkeypatch):
     seen = []
     result = G.run_turn_traced(G.build_graph(), "Quel est le nom du maire ?", "citoyen", "tel",
                                on_event=lambda n, i: seen.append(i))
-    assert "01 30 00 00 " not in result.answer + " " and tools.PHONE_REMOVED in result.answer
+    assert "01 30 00 00 00" in result.answer and tools.PHONE_REMOVED not in result.answer
     assert "localhost:8/" not in result.answer
     names = [e.name for m in seen for n, e in chat_stream.step_events("agent_info", m) if n == "guardrail"]
     assert "telephone_corrige" in names and "liens_retires" in names

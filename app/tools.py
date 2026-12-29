@@ -18,7 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from . import config, content, index, tracing
 from . import tool_schemas as S
 from .drupal_client import Node, load_nodes
-from .fr_dates import date_span, effective_dates, long_date
+from .fr_dates import cited_dates, date_span, effective_dates, long_date
 from .guardrails import GUARDRAIL_NEWER, NEWER_NEWS
 from .schemas import Demande
 
@@ -124,6 +124,7 @@ def sanitize_links(text: str) -> tuple[str, list[str]]:
 # Numéro de téléphone français : « 01 30 00 00 00 », « 01.30.00.00.00 », « 0130000000 », ou tronqué (« 01 30 00 00 »)
 PHONE = re.compile(r"(?<![\d.,])0[1-9](?:[ .-]?\d{2}){3,4}(?![\d,])")
 PHONE_REMOVED = "(numéro non vérifié retiré : voir la page Contact du site)"
+SWITCHBOARD = "0130000000"  # accueil de la mairie, qui oriente vers tous les services
 
 
 def _digits(s: str) -> str:
@@ -138,7 +139,8 @@ def known_phones() -> dict[str, str]:
 
 def sanitize_phones(text: str) -> tuple[str, list[str]]:
     """Vérifie chaque numéro de téléphone de la réponse contre ceux du site. Un numéro tronqué qui ne peut
-    correspondre qu'à un seul numéro du site est complété ; un numéro inconnu est retiré. Constaté avec Gemma 4 :
+    correspondre qu'à un seul numéro du site est complété ; s'il peut en désigner plusieurs, dont l'accueil de la
+    mairie, c'est l'accueil qui est donné, en le disant. Un numéro inconnu est retiré. Constaté avec Gemma 4 :
     « contactez la mairie au 01 30 00 00 » au lieu de 01 30 00 00 00."""
     known, changes = known_phones(), []
 
@@ -147,7 +149,13 @@ def sanitize_phones(text: str) -> tuple[str, list[str]]:
         if found in known:
             return m.group(0)
         candidates = [d for d in known if d.startswith(found)]
-        replacement = known[candidates[0]] if len(candidates) == 1 else PHONE_REMOVED
+        if len(candidates) == 1:
+            replacement = known[candidates[0]]
+        elif SWITCHBOARD in candidates:
+            named = "mairie" in text[max(0, m.start() - 40):m.start()].lower()
+            replacement = known[SWITCHBOARD] + ("" if named else " (accueil de la mairie)")
+        else:
+            replacement = PHONE_REMOVED
         changes.append(f"{m.group(0)} -> {replacement}")
         return replacement
 
@@ -316,8 +324,23 @@ def get_agenda(start_date: str = "", end_date: str = "", category: str = "") -> 
     return "\n".join(lines)
 
 
-@tool(args_schema=S.OpeningHoursArgs)
-def get_opening_hours(service: str) -> str:
+CLOSURE = re.compile(r"\bferme(?:e|s|es|ture|tures)?\b")
+
+
+def closures(page: Node) -> list[Node]:
+    """Actualités plus récentes que la page qui annoncent une fermeture du même service (une étiquette commune),
+    en cours ou à venir : une fermeture dont toutes les dates sont passées n'intéresse plus l'usager."""
+    found = []
+    for n in _nodes():
+        if n.bundle == "article" and n.changed > page.changed and _tags(n) & _tags(page) and CLOSURE.search(_norm(n.title)):
+            dates = cited_dates(n.text)
+            if not dates or max(dates) >= config.TODAY:
+                found.append(n)
+    return found
+
+
+@tool(args_schema=S.OpeningHoursArgs, response_format="content_and_artifact")
+def get_opening_hours(service: str) -> tuple[str, dict]:
     """Donne les horaires d'ouverture d'un service municipal (mairie, état civil, piscine,
     médiathèque, déchetterie, CCAS, urbanisme...)."""
     q = _norm(service)
@@ -325,9 +348,19 @@ def get_opening_hours(service: str) -> str:
                                                    or any(q in _norm(t) for t in n.tags))]
     if not rows:
         rows = [n for n in _nodes() if n.horaires]
-        return "Service non trouvé. Services disponibles : " + ", ".join(sorted({n.service for n in rows}))
-    return "\n".join(f"- {n.service} ({n.title}) : {n.horaires} [source : {n.url}, mise à jour le {n.changed}]"
-                     for n in rows)
+        return "Service non trouvé. Services disponibles : " + ", ".join(sorted({n.service for n in rows})), {}
+    lines, news = [], {}
+    for n in rows:
+        lines.append(f"- {n.service} ({n.title}) : {n.horaires} [source : {n.url}, mise à jour le {n.changed}]")
+        # Harness : une fermeture exceptionnelle est annoncée par une actualité, pas dans le champ horaires de la page
+        for closure in closures(n):
+            news[closure.url] = closure
+            lines.append(f"  Fermeture exceptionnelle, qui l'emporte sur ces horaires aux dates indiquées : "
+                         f"{closure.title}. {closure.text} [source : {closure.url}]")
+    if news:
+        tracing.record_guardrail(GUARDRAIL_NEWER, [n.url for n in rows], list(news),
+                                 "fermeture annoncée par une actualité, ajoutée aux horaires")
+    return "\n".join(lines), {NEWER_NEWS: list(news)}
 
 
 # ---------- Outils de l'agent démarches (simule un CRM type Salesforce Service Cloud) ----------
