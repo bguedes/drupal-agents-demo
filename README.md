@@ -546,8 +546,8 @@ L'architecture suit cinq principes :
   un modèle de 12 à 14B fiable, et chaque agent testable séparément.
 - **Les faits viennent des outils, pas du modèle.** Le LLM choisit les outils et rédige. Les dates, les champs
   structurés et les contrôles éditoriaux sont calculés par du code.
-- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Les règles sont dans `server/agents/guardrails.py` et
-  `server/tools/site_checks.py`, et des middlewares LangChain les appliquent (`server/agents/harness.py`). Tous sont signalés dans la trace :
+- **Des garde-fous déterministes encadrent le modèle** (le *harness*). Les règles sont dans `server/agents/guardrails.py` et,
+  pour celles qui lisent les contenus du site, dans `server/tools/` ; des middlewares LangChain les appliquent (`server/agents/harness.py`). Tous sont signalés dans la trace :
   - **recherche de repli** : si l'agent Info s'apprête à répondre sans avoir lu le texte du site (mauvais outil,
     filtres trop stricts), le code lance lui-même `search_site` avec la question de l'usager, puis lui redonne la main ;
   - **liens et téléphones vérifiés** : avant affichage, chaque lien est comparé aux contenus réels du site, et

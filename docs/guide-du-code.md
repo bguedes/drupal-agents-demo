@@ -10,14 +10,14 @@ Sommaire :
 1. [Vue d'ensemble](#1-vue-densemble)
 2. [Organisation du code et ordre de lecture](#2-organisation-du-code-et-ordre-de-lecture)
 3. [Parcours complet d'une question](#3-parcours-complet-dune-question)
-4. [Le graphe LangGraph](#4-le-graphe-langgraph-servergraphpy)
-5. [Les outils](#5-les-outils-servertoolspy)
+4. [Le graphe LangGraph](#4-le-graphe-langgraph-serveragentsgraphpy)
+5. [Les outils](#5-les-outils-servertools)
 6. [Les contrats Pydantic](#6-les-contrats-pydantic)
 7. [Le harness : garde-fous déterministes](#7-le-harness--garde-fous-déterministes)
-8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-serverindexpy)
-9. [La lecture de Drupal](#9-la-lecture-de-drupal-serverdrupal_clientpy-et-servercontentpy)
-10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-serverapipy-et-serverchat_streampy)
-11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-servertracingpy)
+8. [La recherche : index vectoriel](#8-la-recherche--index-vectoriel-serverknowledgeindexpy)
+9. [La lecture de Drupal](#9-la-lecture-de-drupal-serverknowledgedrupal_clientpy-et-serverknowledgecontentpy)
+10. [L'API et le flux SSE](#10-lapi-et-le-flux-sse-serverapiapppy-et-serverapichat_streampy)
+11. [La traçabilité avec Langfuse](#11-la-traçabilité-avec-langfuse-servercoretracingpy)
 12. [Le site React](#12-le-site-react-frontend)
 13. [L'infrastructure Docker](#13-linfrastructure-docker)
 14. [La stratégie de test](#14-la-stratégie-de-test)
@@ -468,7 +468,7 @@ Le code sépare trois questions :
 
 | Fichier | Question |
 |---|---|
-| `server/agents/guardrails.py` (et `server/tools/site_checks.py` pour les liens et les téléphones) | **Quoi** vérifier et comment corriger : des fonctions sans dépendance au graphe |
+| `server/agents/guardrails.py` ; dans `server/tools/`, `site_checks.py` (liens et téléphones), `related_news.py` et `practical.py` (actualités plus récentes, fermetures) | **Quoi** vérifier et comment corriger : des fonctions sans dépendance au graphe |
 | `server/agents/harness.py` | **Quand** : les middlewares et leur ordre, agent par agent |
 | `server/core/tracing.py` (`record_guardrail`) | **Trace** : ce que le modèle avait produit, ce que le harness en a fait |
 

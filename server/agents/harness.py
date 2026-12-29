@@ -146,7 +146,7 @@ class TelephonesVerifies(_TexteVerifie):
 
 class ArgumentsRefuses(AgentMiddleware):
     """Arguments refusés par le schéma Pydantic de l'outil : le modèle reçoit l'explication de
-    tool_errors.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
+    tools.errors.tool_argument_error (comme handle_tool_errors du ToolNode, que create_agent n'expose pas)."""
 
     def wrap_tool_call(self, request: ToolCallRequest, handler):
         call, schema = request.tool_call, getattr(request.tool, "args_schema", None)
