@@ -389,7 +389,8 @@ si la bonne page était au moins parmi les extraits donnés au modèle.
   2 (complète la réponse) ou 1 (sur le sujet, mais périmée).
 - **Les métriques** portent sur les 6 extraits que `search_site` donne au modèle, ramenés à leurs pages. Recall : part
   des pages notées 2 ou 3 trouvées. MRR : rang de la première d'entre elles. NDCG : qualité de l'ordre.
-- **Résultat du 31 décembre 2026** (`bge-m3`) : Recall 0,93, MRR 0,87, NDCG 0,88. La requête `cerfa 15725` échoue
+- **Résultat du 31 décembre 2026** (`bge-m3`) : Recall 0,93, MRR 0,87, NDCG 0,88
+  ([détail par requête](evals/resultats-recherche.md)). La requête `cerfa 15725` échoue
   complètement : un terme exact, sans contexte, est le point faible connu de la recherche vectorielle, et l'argument
   concret pour une recherche hybride.
 - **Limites** : 20 requêtes donnent une indication, pas une preuve statistique. La recherche est mesurée brute, sans la
