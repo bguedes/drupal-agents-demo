@@ -1077,6 +1077,7 @@ sans réseau.
 | `test_openapi_export.py` | Fichiers générés à jour, générateur TypeScript |
 | `test_evaluation.py` | Calcul des scores de l'évaluation, cohérence du jeu de questions avec le site |
 | `test_architecture.py` | Règle des couches : `api`, `agents`, `tools`, `knowledge`, `core` |
+| `test_evaluation_recherche.py` | Métriques de la recherche et cohérence du jeu annoté |
 | `test_init_env.py` | Création de `.env` et de ses secrets locaux |
 
 Le LLM est simulé par de petites classes qui implémentent `bind`, `bind_tools` et `invoke` : `ScriptedLLM` (une
@@ -1097,6 +1098,14 @@ Deux enseignements :
 - une évaluation peut être trop indulgente : elle acceptait « ouverte demain […] cependant fermée », car elle cherchait
   seulement « fermée ». D'où le critère `interdits`, qui refuse la contradiction ;
 - un essai réel reste utile : c'est lui qui a montré ce défaut, à une autre date que celle de l'évaluation.
+
+### L'évaluation de la recherche seule
+
+`./run.sh eval-recherche` (`scripts/evaluer_recherche.py`) note l'étage du dessous : 20 requêtes annotées
+(`evals/recherche.json`), sans modèle de chat, avec Recall, MRR et NDCG sur les 6 extraits de `search_site`. Le score
+`sources` de l'évaluation précédente dit quelles pages sont citées, pas lesquelles ont été trouvées. Ces métriques ne se
+déduisent pas des traces Langfuse : une trace contient les pages trouvées, jamais celles qui ont été manquées. Mode
+d'emploi et résultats : [README](../README.md#évaluer-la-recherche-seule).
 
 ### Les autres tests
 
@@ -1260,6 +1269,52 @@ pas un garde-fou.
 La recherche de Drupal (Search API) est lexicale par défaut ; les usagers n'emploient pas les mots du site. En
 production, la bonne cible est hybride : Search API avec un moteur qui combine lexical et vectoriel. Le découpage
 par section et les filtres sur les métadonnées se transposent tels quels.
+
+**Où votre recherche échoue-t-elle, et que changerait une recherche hybride ?**
+Exemple mesuré : la recherche `cerfa 15725`, sans autre mot. La bonne page est `/demarches/pacs`, la seule du site qui
+contient ce numéro. Elle arrive au 18e rang sur 113 extraits ; `search_site` n'en transmet que 6, le modèle ne la voit
+donc jamais.
+
+| Rang | Page trouvée | Similarité |
+|---|---|---|
+| 1 | `/demarches/cimetiere` | 0,326 |
+| 2 | `/faq/objet-perdu` | 0,324 |
+| 3 | `/securite/police-municipale` | 0,322 |
+| 4 | `/petite-enfance/creches` | 0,315 |
+| 5 | `/solidarite/ccas` | 0,312 |
+| 6 | `/publications/valmont-le-mag-56` | 0,311 |
+| **18** | **`/demarches/pacs`** | **0,291** |
+
+- **La cause** : les embeddings comparent le sens, et un numéro de formulaire n'en a presque pas. Les scores sont bas et
+  serrés : aucune page ne se détache.
+- **Le contexte aide** : la même page est 4e pour « À quoi sert le formulaire cerfa 15725 ? », 3e pour « formulaire cerfa
+  n° 15725 » et 1re (0,625) pour « Quel formulaire cerfa pour un PACS ? ». L'agent peut donc réussir s'il reformule.
+- **La solution** : ajouter une recherche plein texte (`tsvector`, fourni par le PostgreSQL déjà utilisé) et fusionner les deux
+  classements par RRF. Le plein texte devrait trouver ce numéro directement, puisqu'une seule page le contient ; les vecteurs
+  gardent l'avantage sur les reformulations (« vieux canapé » pour « encombrants »).
+- **Pourquoi ce n'est pas fait** : sur 20 requêtes annotées, le Recall est déjà de 0,93, et c'est le seul échec complet. En
+  production, avec beaucoup de numéros, de sigles et de références, l'hybride deviendrait prioritaire. Le même jeu dirait
+  s'il apporte un gain.
+
+*La même recherche dans l'assistant, vue dans Langfuse.* Trace `e581beb466ac51235f11ab0bfec2bed6` du 31 décembre 2026 (elle
+disparaît si Langfuse est remis à zéro : reposer alors la question `cerfa 15725`).
+
+| Étape | Ce que montre la trace |
+|---|---|
+| Routeur | Choisit `info` |
+| Modèle | Appelle `search_site` avec `cerfa 15725`, sans reformuler |
+| `search_site` | Renvoie 7 blocs : les 6 extraits du tableau ci-dessus, dans le même ordre, et `/actualites/plan-grand-froid`, ajoutée par `actualite_plus_recente` après la page du CCAS |
+| Modèle | Répond qu'il ne trouve rien sur le site et oriente vers l'accueil de la mairie |
+
+- **La page du 18e rang n'est pas dans la trace, et c'est normal** : les 113 extraits sont classés, mais seuls les 6 premiers
+  sont renvoyés. Le rang 18 a été obtenu à part, avec une recherche sans cette limite.
+- **L'échec vient de la recherche, pas du modèle** : il n'a jamais reçu la bonne page, et il n'a rien inventé.
+- **La réponse est pourtant fausse pour l'usager** : le numéro figure bien sur le site.
+- **La trace seule ne révèle pas l'erreur** : elle ne contient ni la page manquée, ni les scores de similarité. Seul le jeu
+  annoté (`evals/recherche.json`) dit ce qui aurait dû être trouvé.
+
+À montrer : d'abord la trace (le symptôme), puis `python scripts/evaluer_recherche.py pacs-cerfa --detail` (la cause). Le
+script est reproductible (bge-m3) ; dans l'assistant, le modèle peut reformuler la question et masquer l'échec.
 
 **Pourquoi ne pas utiliser un découpeur de LangChain ?**
 Le CMS fournit déjà la structure éditoriale : une section, un extrait. Sur des documents sans titres, le point de départ

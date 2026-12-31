@@ -375,6 +375,26 @@ de référence avec le vrai modèle et envoie les scores à Langfuse.
 - **Limite** : les faits sont cherchés mot à mot, avec quelques variantes. Une réponse juste mais formulée autrement
   peut être notée 0 : lire la trace avant de conclure, puis compléter les variantes.
 
+### Évaluer la recherche seule
+
+`./run.sh eval-recherche` mesure la recherche vectorielle sans le modèle de chat : si une réponse est mauvaise, on sait
+si la bonne page était au moins parmi les extraits donnés au modèle.
+
+```bash
+./run.sh eval-recherche                   # les 20 requêtes
+./run.sh eval-recherche pacs-cerfa --detail   # une requête, avec les pages trouvées dans l'ordre
+```
+
+- **Le jeu** est dans `evals/recherche.json` : pour chaque requête, les pages utiles, notées 3 (répond, à jour),
+  2 (complète la réponse) ou 1 (sur le sujet, mais périmée).
+- **Les métriques** portent sur les 6 extraits que `search_site` donne au modèle, ramenés à leurs pages. Recall : part
+  des pages notées 2 ou 3 trouvées. MRR : rang de la première d'entre elles. NDCG : qualité de l'ordre.
+- **Résultat du 31 décembre 2026** (`bge-m3`) : Recall 0,93, MRR 0,87, NDCG 0,88. La requête `cerfa 15725` échoue
+  complètement : un terme exact, sans contexte, est le point faible connu de la recherche vectorielle, et l'argument
+  concret pour une recherche hybride.
+- **Limites** : 20 requêtes donnent une indication, pas une preuve statistique. La recherche est mesurée brute, sans la
+  reformulation du modèle ni les actualités ajoutées par `actualite_plus_recente`.
+
 ### Remettre Langfuse à zéro avant une démonstration
 
 Pour présenter une liste de traces vide, supprimer les conteneurs et les volumes de Langfuse, et eux seuls : Drupal,
@@ -732,6 +752,7 @@ Les volumes Docker conservent la base Drupal (`db`), la configuration du site (`
 | `docker/drupal/` | Image Drupal 11 de la démo : installation automatique, types de contenu, import des contenus, module `valmont_copilote`. |
 | `docker/langfuse/compose.yml` | Serveur Langfuse et ses dépendances. |
 | `evals/questions.json`, `scripts/evaluer.py` | Évaluation avec le vrai modèle : conversations de référence, calcul des scores. |
+| `evals/recherche.json`, `scripts/evaluer_recherche.py` | Évaluation de la recherche seule : requêtes annotées, Recall, MRR et NDCG. |
 | `scripts/export_openapi.py`, `scripts/openapi_ts.py` | Description OpenAPI de l'API et génération des types TypeScript du site. |
 | `scripts/generate_fixtures.py`, `scripts/content_extra.py`, `scripts/content_agenda.py` | Génération des données fictives. |
 | `scripts/init_env.py`, `scripts/carte_index.py` | Création du `.env` et de ses secrets ; carte en 2D de l'index. |
